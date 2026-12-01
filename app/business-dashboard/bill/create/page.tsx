@@ -1,726 +1,386 @@
 "use client";
 
-import {
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Eye, MessageCircle, Plus, Printer } from "lucide-react";
 
 import BillSearch from "../../../components/bill/BillSearch";
 import ProductSearchResult from "../../../components/bill/ProductSearchResult";
-import BillCart, {
-  CartItem,
-} from "../../../components/bill/BillCart";
-import CustomerDetails from "../../../components/bill/CustomerDetails";
-import BillSummary from "../../../components/bill/BillSummary";
+import BillCart, { CartItem } from "../../../components/bill/BillCart";
+import CustomerDetails, {
+  CustomerInfo,
+  emptyCustomer,
+  validateCustomer,
+} from "../../../components/bill/CustomerDetails";
+import BillSummary, { PaymentInfo, emptyPayment } from "../../../components/bill/BillSummary";
+import {
+  GST_RATES,
+  calculatePreview,
+  formatMoney,
+  isValidGstin,
+  isValidHsn,
+  newRequestId,
+  normalizePhone,
+} from "../../../components/bill/billing";
 
 import DashboardSidebar from "@/app/components/DashboardSidebar";
 import Navbar from "@/app/components/Navbar";
 import MobileDashboardNav from "@/app/components/dashboard/MobileDashboardNav";
 
-import {
-  updateStoreOnlineStatus,
-  getMyStores,
-} from "../../../services/storeApi";
-
+import { updateStoreOnlineStatus, getMyStores } from "../../../services/storeApi";
 import {
   searchProductByNumber,
   createOfflineBill,
+  BillApiError,
   BillProduct,
+  type Bill,
 } from "../../../services/billApi";
-import domtoimage from "dom-to-image-more";
+
+const sameLine = (item: CartItem, productId: string, size?: string | null) =>
+  item._id === productId && (item.size ?? null) === (size ?? null);
 
 export default function BillPage() {
-  // ==========================================
-  // STATES
-  // ==========================================
+  const router = useRouter();
 
-  const [selectedProduct, setSelectedProduct] =
-    useState<BillProduct | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<BillProduct | null>(null);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [customer, setCustomer] = useState<CustomerInfo>(emptyCustomer);
+  const [payment, setPayment] = useState<PaymentInfo>(emptyPayment);
 
-  const [cart, setCart] =
-    useState<CartItem[]>([]);
+  const [generated, setGenerated] = useState<{ bill: Bill; warnings: string[] } | null>(null);
+  const [formError, setFormError] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState("");
 
-    const [generatedBill, setGeneratedBill] = useState<{
-  items: CartItem[];
-  customerPhone: string;
-  subtotal: number;
-  grandTotal: number;
-  billNo?: string;
-} | null>(null);
+  // One id per bill being built: a double click or network retry
+  // returns the same bill instead of creating a second one.
+  const requestId = useRef(newRequestId());
 
-  const [customerPhone, setCustomerPhone] =
-    useState("");
+  const [isOnline, setIsOnline] = useState(false);
+  const [storeGstin, setStoreGstin] = useState("");
+  const [updatingStatus, setUpdatingStatus] = useState(false);
 
-  const [isGenerating, setIsGenerating] =
-    useState(false);
-
-  const [isSearching, setIsSearching] =
-    useState(false);
-
-  const [searchError, setSearchError] =
-    useState("");
+  const showTax = isValidGstin(storeGstin);
 
   // ==========================================
-  // ONLINE / OFFLINE
+  // STORE
   // ==========================================
 
-  const [isOnline, setIsOnline] =
-    useState(false);
-
-  const [storeName, setStoreName] =
-    useState("");
-
-  const [updatingStatus, setUpdatingStatus] =
-    useState(false);
-
-
-
-  // ==========================================
-  // GET SELECTED STORE STATUS
-  // ==========================================
-
-  const fetchSelectedStoreStatus =
-    async () => {
-      try {
-        const selectedStoreId =
-          localStorage.getItem(
-            "selectedStoreId"
-          );
-
-        if (!selectedStoreId) {
-          setIsOnline(false);
-          setStoreName("");
-          return;
-        }
-
-        const data =
-          await getMyStores();
-
-        if (
-          !data?.success ||
-          !Array.isArray(data?.stores)
-        ) {
-          setIsOnline(false);
-          setStoreName("");
-          return;
-        }
-
-        const selectedStore =
-          data.stores.find(
-            (store: any) =>
-              String(store._id) ===
-              String(selectedStoreId)
-          );
-
-        setIsOnline(
-          selectedStore?.isOnline ??
-            false
-        );
-
-        setStoreName(
-          selectedStore?.storeName ||
-            selectedStore?.name ||
-            ""
-        );
-      } catch (error: any) {
-        console.error(
-          "FETCH STORE ONLINE STATUS ERROR:",
-          error?.response?.data ||
-            error?.message
-        );
-
-        setIsOnline(false);
-      }
-    };
-
-  // ==========================================
-  // ONLINE / OFFLINE UPDATE
-  // ==========================================
-
-  const handleOnlineStatusChange =
-    async (
-      nextStatus: boolean
-    ) => {
-      const selectedStoreId =
-        localStorage.getItem(
-          "selectedStoreId"
-        );
+  const fetchSelectedStoreStatus = async () => {
+    try {
+      const selectedStoreId = localStorage.getItem("selectedStoreId");
 
       if (!selectedStoreId) {
-        alert("Store not found");
+        setIsOnline(false);
+        setStoreGstin("");
         return;
       }
 
-      try {
-        setUpdatingStatus(true);
+      const data = await getMyStores();
+      const selectedStore = Array.isArray(data?.stores)
+        ? data.stores.find((store: any) => String(store._id) === String(selectedStoreId))
+        : null;
 
-        const response =
-          await updateStoreOnlineStatus(
-            selectedStoreId,
-            nextStatus
-          );
+      setIsOnline(selectedStore?.isOnline ?? false);
+      setStoreGstin(selectedStore?.gstNumber || "");
+    } catch (error: any) {
+      console.error("FETCH STORE STATUS ERROR:", error?.response?.data || error?.message);
+      setIsOnline(false);
+    }
+  };
 
-        console.log(
-          "ONLINE STATUS RESPONSE:",
-          response
-        );
+  const handleOnlineStatusChange = async (nextStatus: boolean) => {
+    const selectedStoreId = localStorage.getItem("selectedStoreId");
 
-        if (response?.success) {
-          setIsOnline(nextStatus);
-        } else {
-          alert(
-            response?.message ||
-              "Unable to update store status"
-          );
-        }
-      } catch (error: any) {
-        console.error(
-          "UPDATE ONLINE STATUS ERROR:",
-          error?.response?.data ||
-            error?.message
-        );
+    if (!selectedStoreId) {
+      alert("Store not found");
+      return;
+    }
 
-        alert(
-          error?.response?.data
-            ?.message ||
-            "Unable to update store status"
-        );
-      } finally {
-        setUpdatingStatus(false);
-      }
-    };
+    try {
+      setUpdatingStatus(true);
+      const response = await updateStoreOnlineStatus(selectedStoreId, nextStatus);
 
-  // ==========================================
-  // INITIAL STORE STATUS
-  // ==========================================
+      if (response?.success) setIsOnline(nextStatus);
+      else alert(response?.message || "Unable to update store status");
+    } catch (error: any) {
+      alert(error?.response?.data?.message || "Unable to update store status");
+    } finally {
+      setUpdatingStatus(false);
+    }
+  };
 
   useEffect(() => {
     fetchSelectedStoreStatus();
   }, []);
 
-  // ==========================================
-  // STORE CHANGE LISTENER
-  // ==========================================
-
   useEffect(() => {
     const handleStoreChange = () => {
       fetchSelectedStoreStatus();
-
-      // Previous search result clear
       setSelectedProduct(null);
-
-      // Search error clear
       setSearchError("");
+      setCart([]);
+      requestId.current = newRequestId();
     };
 
-    window.addEventListener(
-      "selectedStoreChanged",
-      handleStoreChange
-    );
-
-    return () => {
-      window.removeEventListener(
-        "selectedStoreChanged",
-        handleStoreChange
-      );
-    };
+    window.addEventListener("selectedStoreChanged", handleStoreChange);
+    return () => window.removeEventListener("selectedStoreChanged", handleStoreChange);
   }, []);
 
-
-  const handleGenerateBill = async () => {
   // ==========================================
-  // VALIDATION
+  // PRODUCTS
   // ==========================================
 
-  if (cart.length === 0) {
-    alert("Please add at least one product.");
-    return false;
-  }
+  const handleProductSearch = async (value: string) => {
+    const productNumber = value.trim().toUpperCase();
+    if (!productNumber) return;
 
-  const selectedStoreId =
-    localStorage.getItem("selectedStoreId");
+    try {
+      setIsSearching(true);
+      setSearchError("");
+      setSelectedProduct(null);
 
-  if (!selectedStoreId) {
-    alert("Store not found.");
-    return false;
-  }
+      const storeId = localStorage.getItem("selectedStoreId");
 
-  // ==========================================
-  // START LOADING
-  // ==========================================
-
-  try {
-    setIsGenerating(true);
-
-   // ========================================
-// PREPARE PRODUCTS
-// ========================================
-
-const products = cart.map((item) => ({
-  postId: item._id,
-  quantity: item.quantity,
-  size: item.size || null,
-}));
-
-    // ========================================
-    // CREATE BILL
-    // ========================================
-
-    const response = await createOfflineBill({
-      storeId: selectedStoreId,
-
-      customerPhone:
-        customerPhone.trim() || null,
-
-      products,
-    });
-
-    // ========================================
-    // SUCCESS
-    // ========================================
-
- if (response?.success) {
-  console.log(
-    "BILL CREATED:",
-    response.bill
-  );
-
-  // Save generated bill data before clearing cart
-  setGeneratedBill({
-    items: [...cart],
-    customerPhone: customerPhone.trim(),
-    subtotal,
-    grandTotal,
-    billNo: response.bill?.billNo,
-  });
-
-  setCart([]);
-  setCustomerPhone("");
-
-  return true;
-} else {
-  alert(
-    response?.message ||
-      "Unable to generate bill."
-  );
-
-  return false;
-}
-
-  } catch (error: any) {
-    console.error(
-      "GENERATE BILL ERROR:",
-      error
-    );
-
-    alert(
-      error?.message ||
-        "Unable to generate bill."
-    );
-    return false;
-  } finally {
-    setIsGenerating(false);
-  }
-};
-  // ==========================================
-  // SEARCH PRODUCT BY PRODUCT NUMBER
-  // ==========================================
-
-  const handleProductSearch =
-    async (value: string) => {
-      const productNumber =
-        value.trim().toUpperCase();
-
-      if (!productNumber) {
+      if (!storeId) {
+        setSearchError("Please select a store first.");
         return;
       }
 
-      try {
-        setIsSearching(true);
-        setSearchError("");
-        setSelectedProduct(null);
+      const response = await searchProductByNumber(productNumber, storeId);
 
-        const storeId =
-          localStorage.getItem(
-            "selectedStoreId"
-          );
+      if (response?.success && response?.data) setSelectedProduct(response.data);
+      else setSearchError(response?.message || "Product not found.");
+    } catch (error: any) {
+      setSearchError(error?.message || "Unable to search product.");
+    } finally {
+      setIsSearching(false);
+    }
+  };
 
-        if (!storeId) {
-          setSearchError(
-            "Please select a store first."
-          );
-          return;
-        }
+  const handleAddToCart = (product: BillProduct, selectedSize: string) => {
+    const selectedInventory = product.inventory?.find((item) => item.size === selectedSize);
+    const stock = selectedInventory?.stock ?? 0;
 
-        const response =
-          await searchProductByNumber(
-            productNumber,
-            storeId
-          );
-
-        console.log(
-          "SEARCH PRODUCT RESPONSE:",
-          response
-        );
-
-        if (
-          response?.success &&
-          response?.data
-        ) {
-          setSelectedProduct(
-            response.data
-          );
-        } else {
-          setSearchError(
-            response?.message ||
-              "Product not found."
-          );
-        }
-      } catch (error: any) {
-        console.error(
-          "PRODUCT SEARCH ERROR:",
-          error
-        );
-
-        setSearchError(
-          error?.message ||
-            "Unable to search product."
-        );
-      } finally {
-        setIsSearching(false);
-      }
-    };
-
-// ==========================================
-// ADD PRODUCT TO CART
-// ==========================================
-
-const handleAddToCart = (
-  product: BillProduct,
-  selectedSize: string
-) => {
-  // Selected size ka inventory
-  const selectedInventory = product.inventory?.find(
-    (item) => item.size === selectedSize
-  );
-
-  const stock = selectedInventory?.stock ?? 0;
-
-  // Size required hai agar multiple sizes hain
-  if (
-    product.inventory &&
-    product.inventory.length > 1 &&
-    !selectedSize
-  ) {
-    alert("Please select a size.");
-    return;
-  }
-
-  if (stock <= 0) {
-    alert("Selected size is out of stock.");
-    return;
-  }
-
-  setCart((previousCart) => {
-    // Same product + same size
-    const existingItem = previousCart.find(
-      (item) =>
-        item._id === product._id &&
-        item.size === selectedSize
-    );
-
-    // Already in cart
-    if (existingItem) {
-      if (existingItem.quantity >= stock) {
-        alert(
-          "You cannot add more than available inventory."
-        );
-
-        return previousCart;
-      }
-
-      return previousCart.map((item) =>
-        item._id === product._id &&
-        item.size === selectedSize
-          ? {
-              ...item,
-              quantity: item.quantity + 1,
-            }
-          : item
-      );
+    if (product.inventory && product.inventory.length > 1 && !selectedSize) {
+      alert("Please select a size.");
+      return;
     }
 
-    // New product
-    return [
-      ...previousCart,
-      {
-        ...product,
-        quantity: 1,
-        size: selectedSize || null,
-      },
-    ];
-  });
+    if (stock <= 0) {
+      alert("Selected size is out of stock.");
+      return;
+    }
 
-  // Hide product result after adding
-  setSelectedProduct(null);
-};
+    const size = selectedSize || null;
 
-  // ==========================================
-  // UPDATE QUANTITY
-  // ==========================================
+    setCart((previousCart) => {
+      const existingItem = previousCart.find((item) => sameLine(item, product._id, size));
 
-  const handleUpdateQuantity = (
-    productId: string,
-    quantity: number
-  ) => {
+      if (existingItem) {
+        if (existingItem.quantity >= stock) {
+          alert("You cannot add more than available inventory.");
+          return previousCart;
+        }
+
+        return previousCart.map((item) =>
+          sameLine(item, product._id, size) ? { ...item, quantity: item.quantity + 1 } : item
+        );
+      }
+
+      const productRate = product.gstRate;
+
+      return [
+        ...previousCart,
+        {
+          ...product,
+          quantity: 1,
+          size,
+          gstRate:
+            typeof productRate === "number" && (GST_RATES as readonly number[]).includes(productRate)
+              ? productRate
+              : 0,
+          hsnCode: product.hsnCode || "",
+        },
+      ];
+    });
+
+    setSelectedProduct(null);
+  };
+
+  const handleUpdateQuantity = (productId: string, quantity: number, size?: string | null) => {
     if (quantity <= 0) {
-      setCart((previousCart) =>
-        previousCart.filter(
-          (item) =>
-            item._id !== productId
-        )
-      );
-
+      setCart((previousCart) => previousCart.filter((item) => !sameLine(item, productId, size)));
       return;
     }
 
     setCart((previousCart) =>
       previousCart.map((item) => {
-        if (
-          item._id !== productId
-        ) {
+        if (!sameLine(item, productId, size)) return item;
+
+        const maxStock = item.size
+          ? item.inventory?.find((entry) => entry.size === item.size)?.stock ?? 0
+          : item.totalStock ?? 0;
+
+        if (quantity > maxStock) {
+          alert(`Only ${maxStock} units available.`);
           return item;
         }
 
-        const maxStock =
-          item.totalStock ?? 0;
-
-        if (
-          quantity > maxStock
-        ) {
-          alert(
-            `Only ${maxStock} units available.`
-          );
-
-          return item;
-        }
-
-        return {
-          ...item,
-          quantity,
-        };
+        return { ...item, quantity };
       })
     );
   };
 
-  // ==========================================
-  // REMOVE PRODUCT
-  // ==========================================
-
-  const handleRemoveProduct = (
-    productId: string
+  const handleUpdateTax = (
+    productId: string,
+    size: string | null | undefined,
+    changes: Partial<Pick<CartItem, "gstRate" | "hsnCode">>
   ) => {
     setCart((previousCart) =>
-      previousCart.filter(
-        (item) =>
-          item._id !== productId
-      )
+      previousCart.map((item) => (sameLine(item, productId, size) ? { ...item, ...changes } : item))
     );
   };
 
-  // ==========================================
-  // CLEAR CART
-  // ==========================================
-
-  const handleClearCart = () => {
-    setCart([]);
+  const handleRemoveProduct = (productId: string, size?: string | null) => {
+    setCart((previousCart) => previousCart.filter((item) => !sameLine(item, productId, size)));
   };
 
   // ==========================================
-  // TOTAL ITEMS
+  // TOTALS (preview; the server recalculates)
   // ==========================================
 
-  const totalItems = useMemo(() => {
-    return cart.reduce(
-      (total, item) =>
-        total + item.quantity,
-      0
-    );
-  }, [cart]);
+  const totalItems = useMemo(() => cart.reduce((total, item) => total + item.quantity, 0), [cart]);
+
+  const preview = useMemo(
+    () =>
+      calculatePreview(
+        cart.map((item) => ({
+          unitPrice: item.price?.amount ?? 0,
+          quantity: item.quantity,
+          gstRate: showTax ? item.gstRate : 0,
+        })),
+        payment.discountType,
+        Number(payment.discountValue) || 0
+      ),
+    [cart, payment.discountType, payment.discountValue, showTax]
+  );
 
   // ==========================================
-  // SUBTOTAL
+  // GENERATE
   // ==========================================
 
-  const subtotal = useMemo(() => {
-    return cart.reduce(
-      (total, item) => {
-        const price =
-          item.price?.amount ?? 0;
+  const handleGenerateBill = async (confirmDuplicate = false) => {
+    setFormError("");
 
-        return (
-          total +
-          price * item.quantity
-        );
-      },
-      0
-    );
-  }, [cart]);
-
-  const grandTotal = subtotal;
-
-const handlePrintBill = () => {
-  if (!generatedBill) {
-    alert("Please generate a bill first.");
-    return;
-  }
-
-  window.print();
-};
-
-// ==========================================
-// SEND BILL IMAGE TO WHATSAPP
-// ==========================================
-
-const handleSendWhatsApp = async () => {
-  if (!generatedBill) {
-    alert("Please generate a bill first.");
-    return;
-  }
-
-  const phone = generatedBill.customerPhone;
-
-  if (!phone) {
-    alert("Please enter customer phone number.");
-    return;
-  }
-
-  const digits = phone.replace(/\D/g, "");
-
-  const whatsappPhone =
-    digits.length === 10
-      ? `91${digits}`
-      : digits;
-
-  const billElement =
-  document.querySelector(
-    ".print-bill"
-  ) as HTMLElement | null;
-
-if (!billElement) {
-  alert("Bill not found.");
-  return;
-}
-
-try {
-  billElement.style.display = "block";
-
-  // ==========================================
-  // CREATE BILL IMAGE
-  // ==========================================
-
-  const dataUrl =
-    await domtoimage.toPng(
-      billElement,
-      {
-        bgcolor: "#ffffff",
-        quality: 1,
-        cacheBust: true,
-        width: 700,
-        height: billElement.scrollHeight,
-        style: {
-          background: "#ffffff",
-        },
-      }
-    );
-    // ==========================================
-    // CONVERT DATA URL TO FILE
-    // ==========================================
-
-    const response =
-      await fetch(dataUrl);
-
-    const blob =
-      await response.blob();
-
-    const file = new File(
-      [
-        blob,
-      ],
-      `Bill-${
-        generatedBill.billNo || "Bill"
-      }.png`,
-      {
-        type: "image/png",
-      }
-    );
-
-    // ==========================================
-    // SHARE IMAGE
-    // ==========================================
-
-    if (
-      navigator.share &&
-      navigator.canShare &&
-      navigator.canShare({
-        files: [file],
-      })
-    ) {
-      await navigator.share({
-        title: "Bill",
-        text: "Your bill",
-        files: [file],
-      });
-
+    if (cart.length === 0) {
+      setFormError("Please add at least one product.");
       return;
     }
 
-    // ==========================================
-    // DESKTOP FALLBACK
-    // ==========================================
+    const selectedStoreId = localStorage.getItem("selectedStoreId");
 
-    const imageUrl =
-      URL.createObjectURL(blob);
+    if (!selectedStoreId) {
+      setFormError("Store not found.");
+      return;
+    }
 
-    const link =
-      document.createElement("a");
+    const customerProblem = validateCustomer(customer);
+    if (customerProblem) {
+      setFormError(customerProblem);
+      return;
+    }
 
-    link.href = imageUrl;
+    const badHsn = cart.find((item) => item.hsnCode && !isValidHsn(item.hsnCode));
+    if (showTax && badHsn) {
+      setFormError(`HSN code for ${badHsn.topic} must be 4, 6 or 8 digits.`);
+      return;
+    }
 
-    link.download =
-      `Bill-${
-        generatedBill.billNo || "Bill"
-      }.png`;
+    const discountValue = Number(payment.discountValue) || 0;
 
-    document.body.appendChild(link);
+    if (payment.discountType === "percentage" && discountValue > 100) {
+      setFormError("Discount can not be more than 100%.");
+      return;
+    }
 
-    link.click();
+    const received = payment.amountReceived === "" ? null : Number(payment.amountReceived);
 
-    document.body.removeChild(link);
+    if (received !== null && (Number.isNaN(received) || received < 0)) {
+      setFormError("Enter a valid amount received.");
+      return;
+    }
 
-    URL.revokeObjectURL(imageUrl);
+    if (payment.paymentMode === "cash" && received !== null && received < preview.grandTotal && !customer.phone && !customer.name.trim()) {
+      setFormError("Cash received is less than the total. Add the customer's name or phone to keep the rest as due.");
+      return;
+    }
 
-    window.open(
-      `https://wa.me/${whatsappPhone}`,
-      "_blank"
+    if (payment.paymentMode === "credit" && !customer.phone && !customer.name.trim()) {
+      setFormError("Add the customer's name or phone number for a credit bill.");
+      return;
+    }
+
+    const phone = normalizePhone(customer.phone);
+
+    try {
+      setIsGenerating(true);
+
+      const response = await createOfflineBill({
+        storeId: selectedStoreId,
+        customerPhone: phone || null,
+        customerName: customer.name.trim() || null,
+        customerAddress: customer.isB2B ? customer.address.trim() || null : null,
+        customerGstin: customer.isB2B ? customer.gstin.trim() : null,
+        customerStateCode: customer.isB2B ? customer.stateCode || null : null,
+        placeOfSupplyCode: customer.placeOfSupplyCode || null,
+        products: cart.map((item) => ({
+          postId: item._id,
+          quantity: item.quantity,
+          size: item.size || null,
+          gstRate: showTax ? item.gstRate : null,
+          hsnCode: showTax ? item.hsnCode || null : null,
+        })),
+        discountType: discountValue > 0 ? payment.discountType : null,
+        discountValue: discountValue > 0 ? discountValue : 0,
+        paymentMode: payment.paymentMode,
+        amountReceived: received,
+        isTest: payment.isTest,
+        clientRequestId: requestId.current,
+        confirmDuplicate,
+      });
+
+      if (response?.success && response.bill) {
+        setGenerated({ bill: response.bill, warnings: response.warnings ?? [] });
+        setCart([]);
+        setCustomer(emptyCustomer);
+        setPayment({ ...emptyPayment, isTest: payment.isTest });
+        requestId.current = newRequestId();
+      } else {
+        setFormError(response?.message || "Unable to generate bill.");
+      }
+    } catch (error: any) {
+      if (error instanceof BillApiError && error.code === "POSSIBLE_DUPLICATE") {
+        setIsGenerating(false);
+        if (window.confirm(error.message)) {
+          await handleGenerateBill(true);
+        }
+        return;
+      }
+
+      setFormError(error?.message || "Unable to generate bill.");
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const openBill = (action?: string) => {
+    if (!generated) return;
+    router.push(
+      `/business-dashboard/bill/view?id=${generated.bill._id}${action ? `&action=${action}` : ""}`
     );
-
-    alert(
-      "Bill image downloaded. Please attach it in WhatsApp."
-    );
-
-  } catch (error) {
-    console.error(
-      "WHATSAPP BILL IMAGE ERROR:",
-      error
-    );
-
-    alert(
-      "Unable to create bill image."
-    );
-  }
-};
+  };
 
   // ==========================================
   // UI
@@ -728,234 +388,91 @@ try {
 
   return (
     <div className="min-h-[100dvh] bg-slate-50">
-
-      {/* ========================================
-          NAVBAR
-      ======================================== */}
-
       <Navbar
         onAccountModalChange={() => {}}
         isOnline={isOnline}
-        onOnlineStatusChange={
-          handleOnlineStatusChange
-        }
-        updatingStatus={
-          updatingStatus
-        }
+        onOnlineStatusChange={handleOnlineStatusChange}
+        updatingStatus={updatingStatus}
       />
-
-      {/* ========================================
-          DESKTOP SIDEBAR
-      ======================================== */}
 
       <div className="hidden md:block">
         <DashboardSidebar />
       </div>
 
-      {/* ========================================
-          MAIN
-      ======================================== */}
-
-      <main
-        className="
-          min-h-[100dvh]
-          bg-slate-50
-          px-3
-          pb-24
-          pt-20
-          md:ml-[248px]
-          md:min-h-[calc(100dvh-80px)]
-          md:w-[calc(100%-248px)]
-          md:px-10
-          md:pb-10
-          md:pt-28
-        "
-      >
-
-        {/* MOBILE NAV */}
-
+      <main className="min-h-[100dvh] bg-slate-50 px-3 pb-24 pt-20 md:ml-[248px] md:min-h-[calc(100dvh-80px)] md:w-[calc(100%-248px)] md:px-10 md:pb-10 md:pt-28">
         <div className="md:hidden">
           <MobileDashboardNav />
         </div>
 
         <div className="mx-auto w-full max-w-7xl">
-
-          {/* HEADER */}
-
           <div className="mb-5 mt-4">
-            <h1 className="text-2xl font-bold text-slate-900">
-              Create Bill
-            </h1>
-
+            <h1 className="text-2xl font-bold text-slate-900">Create Bill</h1>
             <p className="mt-1 text-sm text-slate-500">
-              Search products, add them to
-              the cart, and generate a bill
-              for your customer.
+              Search products, add them to the cart, and generate a bill for your customer.
             </p>
+            {!showTax && storeGstin !== "" && (
+              <p className="mt-2 text-xs text-amber-700">The store GSTIN looks invalid, so bills will not show GST.</p>
+            )}
           </div>
 
-          {/* MAIN GRID */}
-
-          <div
-            className="
-              grid
-              grid-cols-1
-              gap-5
-              xl:grid-cols-[1.4fr_1fr]
-            "
-          >
-
-            {/* ==================================
-                LEFT SIDE
-            ================================== */}
-
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[1.4fr_1fr]">
+            {/* LEFT */}
             <section className="min-w-0">
-
-              {/* SEARCH */}
-
-              <BillSearch
-                onSearch={
-                  handleProductSearch
-                }
-                loading={
-                  isSearching
-                }
-              />
-
-              {/* ERROR */}
+              <BillSearch onSearch={handleProductSearch} loading={isSearching} />
 
               {searchError && (
-                <div
-                  className="
-                    mt-4 rounded-xl
-                    border border-red-200
-                    bg-red-50
-                    px-4 py-3
-                    text-sm text-red-600
-                  "
-                >
+                <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
                   {searchError}
                 </div>
               )}
 
-              {/* PRODUCT RESULT */}
-
               {selectedProduct && (
                 <div className="mt-4">
-                  <ProductSearchResult
-                    product={
-                      selectedProduct
-                    }
-                    onAddToCart={
-                      handleAddToCart
-                    }
-                  />
+                  <ProductSearchResult product={selectedProduct} onAddToCart={handleAddToCart} />
                 </div>
               )}
 
-              {/* EMPTY SEARCH */}
-
-              {!selectedProduct &&
-                !searchError && (
-                  <div
-                    className="
-                      mt-4
-                      flex min-h-[220px]
-                      flex-col
-                      items-center
-                      justify-center
-                      rounded-2xl
-                      border
-                      border-dashed
-                      border-slate-300
-                      bg-white
-                      px-6 py-12
-                      text-center
-                    "
-                  >
-                    <div
-                      className="
-                        flex h-14 w-14
-                        items-center
-                        justify-center
-                        rounded-2xl
-                        bg-violet-50
-                        text-xl
-                      "
-                    >
-                      🔍
-                    </div>
-
-                    <h3 className="mt-3 text-sm font-semibold text-slate-700">
-                      Search for a product
-                    </h3>
-
-                    <p className="mt-1 max-w-md text-xs text-slate-400">
-                      Enter the product number
-                      above to find the product
-                      and add it to the bill.
-                    </p>
-                  </div>
-                )}
-
-              {/* CART */}
+              {!selectedProduct && !searchError && cart.length === 0 && (
+                <div className="mt-4 flex min-h-[180px] flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center">
+                  <h3 className="text-sm font-semibold text-slate-700">Search for a product</h3>
+                  <p className="mt-1 max-w-md text-xs text-slate-400">
+                    Enter the product number above to find the product and add it to the bill.
+                  </p>
+                </div>
+              )}
 
               <div className="mt-4">
                 <BillCart
                   cart={cart}
-                  onUpdateQuantity={
-                    handleUpdateQuantity
-                  }
-                  onRemove={
-                    handleRemoveProduct
-                  }
-                  onClear={
-                    handleClearCart
-                  }
+                  showTax={showTax}
+                  onUpdateQuantity={handleUpdateQuantity}
+                  onUpdateTax={handleUpdateTax}
+                  onRemove={handleRemoveProduct}
+                  onClear={() => setCart([])}
                 />
               </div>
             </section>
 
-            {/* ==================================
-                RIGHT SIDE
-            ================================== */}
-
+            {/* RIGHT */}
             <section className="min-w-0">
+              <CustomerDetails customer={customer} onChange={setCustomer} />
 
-              {/* CUSTOMER */}
-
-              <CustomerDetails
-                phone={customerPhone}
-                onPhoneChange={
-                  setCustomerPhone
-                }
-              />
-
-              {/* SUMMARY */}
+              {formError && (
+                <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  {formError}
+                </div>
+              )}
 
               <div className="mt-4">
                 <BillSummary
-                  totalItems={
-                    totalItems
-                  }
-                  subtotal={
-                    subtotal
-                  }
-                  isGenerating={
-                    isGenerating
-                  }
-                  disabled={
-                    cart.length === 0
-                  }
-                  onGenerateBill={
-                    handleGenerateBill
-                  }
-                  onPrintBill={
-                    handlePrintBill
-                  }
-                  onSendWhatsApp={
-                    handleSendWhatsApp
-                  }
+                  totalItems={totalItems}
+                  preview={preview}
+                  showTax={showTax}
+                  payment={payment}
+                  onPaymentChange={setPayment}
+                  onGenerateBill={() => handleGenerateBill(false)}
+                  isGenerating={isGenerating}
+                  disabled={cart.length === 0}
                 />
               </div>
             </section>
@@ -963,54 +480,71 @@ try {
         </div>
       </main>
 
-      <div className="print-bill">
-  <div className="print-bill__store">
-    {storeName || "Store"}
-  </div>
+      {/* GENERATED */}
+      {generated && (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl">
+            <div className="text-center">
+              <CheckCircle2 size={36} className="mx-auto text-emerald-500" />
+              <h3 className="mt-2 text-lg font-bold text-slate-900">
+                {generated.bill.isTest ? "Test bill generated" : "Bill generated"}
+              </h3>
+              <p className="mt-1 text-sm text-slate-500">
+                {generated.bill.billNo} · {formatMoney(generated.bill.grandTotal)}
+              </p>
+              {(generated.bill.changeDue ?? 0) > 0 && (
+                <p className="mt-2 text-base font-bold text-emerald-700">
+                  Return change: {formatMoney(generated.bill.changeDue)}
+                </p>
+              )}
+              {(generated.bill.amountDue ?? 0) > 0 && (
+                <p className="mt-2 text-sm font-semibold text-amber-700">
+                  Due: {formatMoney(generated.bill.amountDue)}
+                </p>
+              )}
+            </div>
 
-  <div className="print-bill__title">
-    BILL
-  </div>
+            {generated.warnings.length > 0 && (
+              <ul className="mt-4 space-y-1 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+                {generated.warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+            )}
 
-  <div className="print-bill__divider" />
-
-  <table className="print-bill__table">
-    <thead>
-      <tr>
-        <th>#</th>
-        <th>Product Name</th>
-        <th>Size</th>
-        <th>Qty</th>
-      </tr>
-    </thead>
-
-    <tbody>
-      {generatedBill?.items.map((item, index) => (
-        <tr key={`${item._id}-${index}`}>
-          <td>{index + 1}</td>
-
-          <td>{item.topic}</td>
-
-          <td>{item.size || "-"}</td>
-
-          <td>{item.quantity}</td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-
-  <div className="print-bill__total">
-  <div className="print-bill__grand-total">
-    <span>Grand Total</span>
-
-    <strong>
-      ₹{generatedBill?.grandTotal.toFixed(2) ?? "0.00"}
-    </strong>
-  </div>
-</div>
-</div>
-
-
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => openBill("print")}
+                className="flex h-12 items-center justify-center gap-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <Printer size={18} /> Print / PDF
+              </button>
+              <button
+                type="button"
+                onClick={() => openBill("whatsapp")}
+                className="flex h-12 items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-semibold text-white hover:bg-emerald-600"
+              >
+                <MessageCircle size={18} /> WhatsApp
+              </button>
+              <button
+                type="button"
+                onClick={() => openBill()}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                <Eye size={17} /> View
+              </button>
+              <button
+                type="button"
+                onClick={() => setGenerated(null)}
+                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                <Plus size={17} /> New bill
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

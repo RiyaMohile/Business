@@ -38,6 +38,8 @@ export default function CreateProductPage() {
   const [customColor, setCustomColor] = useState("");
 
   const [idealFor, setIdealFor] = useState("");
+  const [hsnCode, setHsnCode] = useState("");
+  const [gstRate, setGstRate] = useState("");
   const [inventory, setInventory] = useState<InventoryItem[]>([
   {
     size: "",
@@ -256,6 +258,11 @@ const handleStep2Next = () => {
     return;
   }
 
+  if (hsnCode && !/^[0-9]{4}([0-9]{2}){0,2}$/.test(hsnCode)) {
+    alert("HSN code must be 4, 6 or 8 digits.");
+    return;
+  }
+
   // ==============================
   // INVENTORY VALIDATION
   // ==============================
@@ -344,6 +351,9 @@ const payload = {
       : color.trim(),
 
   idealFor: idealFor || undefined,
+
+  hsnCode: hsnCode || undefined,
+  gstRate: gstRate === "" ? undefined : Number(gstRate),
 
   inventory: inventory.map((item) => ({
     size: item.size.trim(),
@@ -936,7 +946,35 @@ const handleDone = async () => {
 </select>
               </div>
 
-              {/* INVENTORY */}
+              {/* GST (used on bills) */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-2 block font-medium">HSN Code</label>
+                  <input
+                    value={hsnCode}
+                    onChange={(e) => setHsnCode(e.target.value.replace(/\D/g, "").slice(0, 8))}
+                    inputMode="numeric"
+                    placeholder="e.g. 6109"
+                    className="w-full rounded-xl border px-4 py-3"
+                  />
+                </div>
+                <div>
+                  <label className="mb-2 block font-medium">GST Rate</label>
+                  <select
+                    value={gstRate}
+                    onChange={(e) => setGstRate(e.target.value)}
+                    className="w-full rounded-xl border px-4 py-3 bg-white"
+                  >
+                    <option value="">Not set</option>
+                    {[0, 0.25, 3, 5, 12, 18, 28].map((rate) => (
+                      <option key={rate} value={rate}>
+                        {rate}%
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               {/* INVENTORY */}
 <div>
   <div className="mb-3 flex items-center justify-between">

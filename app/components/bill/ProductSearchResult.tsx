@@ -37,6 +37,9 @@ export interface BillProduct {
     mediaPath?: string;
     isDeleted?: boolean;
   }[];
+
+  hsnCode?: string | null;
+  gstRate?: number | null;
 }
 
 interface ProductSearchResultProps {
