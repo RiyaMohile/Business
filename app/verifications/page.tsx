@@ -12,9 +12,14 @@ interface Verification {
 
   createdAt: string;
 
-  legalProof: {
-    proofType: string;
+  legalProof?: {
+  proofType: string;
+  legaldocument?: {
+    fileName: string;
+    fileUrl: string;
+    filePath: string;
   };
+};
 
   addressProof?: {
     proofType: string;
@@ -193,15 +198,15 @@ export default function VerificationPage() {
                           </p>
 
                           <p className="text-sm text-gray-500">
-                            @{item.userId?.username}
+                            {item.userId?.username}
                           </p>
                         </div>
 
                       </td>
 
                       <td className="p-4">
-                        {item.legalProof.proofType}
-                      </td>
+  {item.legalProof?.proofType || "-"}
+</td>
 
                       <td className="p-4">
                         {item.addressProof?.proofType || "-"}

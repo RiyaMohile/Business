@@ -37,6 +37,7 @@ interface AdminPermissions {
   verification: boolean;
   report: boolean;
   management: boolean;
+  postManagement: boolean;
 }
 
 interface AdminType {
@@ -401,13 +402,17 @@ export default function Sidebar() {
   />
 )} */}
 
+{/* ================================================= */}
+{/* POST MANAGEMENT */}
+{/* ================================================= */}
 
-{admin.isSuperAdmin && (
-<MenuLink
-  href="/adminAccess/management/posts"
-  icon={Images}
-  title="Post Management"
-/>
+{(admin.isSuperAdmin ||
+  admin.permissions?.postManagement) && (
+  <MenuLink
+    href="/adminAccess/management/posts"
+    icon={Images}
+    title="Post Management"
+  />
 )}
 
         {/* ================================================= */}
@@ -416,7 +421,7 @@ export default function Sidebar() {
 
         {admin.isSuperAdmin && (
           <MenuLink
-            href="/admins"
+            href="/admin"
             title="Admins"
             icon={Shield}
           />

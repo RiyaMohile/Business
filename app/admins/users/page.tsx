@@ -34,20 +34,23 @@ export default function UsersPage() {
 
   const [search, setSearch] = useState("");
 
+  const [hasSearched, setHasSearched] = useState(false);
+
   const fetchUsers = async () => {
-    try {
-      setLoading(true);
+  try {
+    setLoading(true);
+    setHasSearched(false);
 
-      const { data } = await api.get("/user/all-users");
+    const { data } = await api.get("/user/all-users");
 
-      setUsers(data.users || []);
-    } catch (error) {
-      console.log(error);
-      alert("Unable to fetch users");
-    } finally {
-      setLoading(false);
-    }
-  };
+    setUsers(data.users || []);
+  } catch (error) {
+    console.log(error);
+    alert("Unable to fetch users");
+  } finally {
+    setLoading(false);
+  }
+};
 
   const fetchStores = async () => {
     try {
@@ -67,26 +70,28 @@ export default function UsersPage() {
   };
 
   const searchUsers = async () => {
-    if (!search.trim()) {
-      fetchUsers();
-      return;
-    }
+  if (!search.trim()) {
+    fetchUsers();
+    return;
+  }
 
-    try {
-      setLoading(true);
+  try {
+    setLoading(true);
 
-      const { data } = await api.get(
-        `/user/search?username=${encodeURIComponent(search)}`
-      );
+    const { data } = await api.get(
+      `/user/search?username=${encodeURIComponent(search)}`
+    );
 
-      setUsers(data.users || []);
-    } catch (error) {
-      console.log(error);
-      alert("Unable to search users");
-    } finally {
-      setLoading(false);
-    }
-  };
+    setUsers(data.users || []);
+    setHasSearched(true);
+
+  } catch (error) {
+    console.log(error);
+    alert("Unable to search users");
+  } finally {
+    setLoading(false);
+  }
+};
 
   useEffect(() => {
     fetchUsers();
@@ -115,12 +120,13 @@ export default function UsersPage() {
         />
 
         <UserTable
-          users={users}
-          stores={stores}
-          storesLoading={storesLoading}
-          loading={loading}
-          onRefresh={fetchUsers}
-        />
+  users={users}
+  stores={stores}
+  storesLoading={storesLoading}
+  loading={loading}
+  hasSearched={hasSearched}
+  onRefresh={fetchUsers}
+/>
 
       </main>
 

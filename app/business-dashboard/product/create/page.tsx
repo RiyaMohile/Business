@@ -13,6 +13,15 @@ interface InventoryItem {
   size: string;
   stock: number;
 }
+interface SubcategoryItem {
+  category: string;
+  subCategory: string;
+  examples?: string[];
+  media?: {
+    mediaUrl: string;
+    mediaPath: string;
+  };
+}
 
 export default function CreateProductPage() {
   const router = useRouter();
@@ -50,6 +59,12 @@ export default function CreateProductPage() {
   const [selectedImages, setSelectedImages] = useState<File[]>([]);
   const [imagePreviews, setImagePreviews] = useState<string[]>([]);
   const [createdPostId, setCreatedPostId] = useState<string | null>(null);
+ 
+const [storeSubcategories, setStoreSubcategories] = useState<SubcategoryItem[]>([]);
+const [allSubcategories, setAllSubcategories] = useState<SubcategoryItem[]>([]);
+const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+const [categorySearch, setCategorySearch] = useState("");
+
 
 
 
@@ -60,127 +75,70 @@ export default function CreateProductPage() {
     try {
       setLoadingSubcategories(true);
 
-      const selectedStoreId =
-        localStorage.getItem("selectedStoreId");
+      const selectedStoreId = localStorage.getItem("selectedStoreId");
+      const token = localStorage.getItem("token");
 
-      console.log(
-        "CREATE PRODUCT - SELECTED STORE:",
-        selectedStoreId
-      );
-
-      if (!selectedStoreId) {
-        console.error("Selected store not found");
-        setSubcategories([]);
+      if (!selectedStoreId || !token) {
+        setStoreCategory("");
+        setStoreSubcategories([]);
+        setAllSubcategories([]);
         return;
       }
 
-      // ==========================================
-      // GET ALL STORES
-      // ==========================================
-
-      const response = await getMyStores();
-
-      console.log(
-        "MY STORES RESPONSE:",
-        response
-      );
+      // Get logged-in user's stores
+      const storeResponse = await getMyStores();
 
       const stores =
-        response?.stores ||
-        response?.data?.stores ||
+        storeResponse?.stores ||
+        storeResponse?.data?.stores ||
         [];
 
-      // ==========================================
-      // FIND SELECTED STORE
-      // ==========================================
-
+      // selectedStoreId localStorage mein MongoDB _id hai
       const selectedStore = stores.find(
         (store: any) =>
-          String(store._id) ===
-          String(selectedStoreId)
-      );
-
-      console.log(
-        "SELECTED STORE:",
-        selectedStore
+          String(store._id) === String(selectedStoreId)
       );
 
       if (!selectedStore) {
-        console.error(
-          "Selected store not found in my stores"
-        );
-
-        setStoreCategory("");
-        setSubcategories([]);
-        return;
+        throw new Error("Selected store not found");
       }
 
-      // ==========================================
-      // STORE CATEGORY
-      // ==========================================
+      setStoreCategory(selectedStore.category || "");
 
-      const category =
-        selectedStore.category;
-
-      console.log(
-        "STORE CATEGORY:",
-        category
+      // API mein custom storeId bhejna hai, MongoDB _id nahi
+      const response = await axios.get(
+        `http://localhost:5000/v1/api/category/store/${selectedStore.storeId}/subcategories`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
 
-      if (!category) {
-        console.error(
-          "Selected store category not found"
-        );
+      const data = response.data;
 
-        setStoreCategory("");
-        setSubcategories([]);
-        return;
-      }
-
-      setStoreCategory(category);
-
-      // ==========================================
-      // GET CATEGORY/SUBCATEGORY LIST
-      // ==========================================
-
-      const subcategoryResponse =
-        await getSubcategoryInfo(category);
-
-      console.log(
-        "SUBCATEGORY RESPONSE:",
-        subcategoryResponse
+      // Selected store category ki subcategories
+      setStoreSubcategories(
+        data?.store?.subcategories || []
       );
 
-      const details =
-        subcategoryResponse?.data || [];
-
-      const subcategoryList =
-        details
-          .map(
-            (item: any) =>
-              item.subCategory
-          )
-          .filter(Boolean);
-
-      console.log(
-        "CATEGORY LIST:",
-        subcategoryList
+      // Database ki all subcategories
+      setAllSubcategories(
+        data?.allSubcategories || []
       );
 
-      setSubcategories(
-        subcategoryList
-      );
+      console.log("STORE SUBCATEGORIES:", data?.store?.subcategories);
+      console.log("ALL SUBCATEGORIES:", data?.allSubcategories);
 
     } catch (error: any) {
       console.error(
-        "GET STORE CATEGORY ERROR:",
-        error.response?.data ||
-          error.message ||
-          error
+        "GET SUBCATEGORIES ERROR:",
+        error.response?.data || error.message
       );
 
       setStoreCategory("");
-      setSubcategories([]);
+      setStoreSubcategories([]);
+      setAllSubcategories([]);
     } finally {
       setLoadingSubcategories(false);
     }
@@ -409,18 +367,37 @@ console.log(
 console.log("IDEAL FOR:", idealFor);
 console.log("=====================================");
 
-    const response = await axios.post(
-      "http://localhost:5000/v2/api/post/addPost",
-      payload,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      }
-    );
+    try {
+  console.log("CREATE POST PAYLOAD:", payload);
 
-    return response.data;
+  const response = await axios.post(
+    "http://localhost:5000/v2/api/post/addPost",
+    payload,
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  return response.data;
+
+} catch (error: any) {
+  console.log("STATUS:", error.response?.status);
+  console.log(
+  "FULL ERROR RESPONSE:",
+  JSON.stringify(error.response?.data, null, 2)
+);
+
+console.log(
+  "FULL PAYLOAD:",
+  JSON.stringify(payload, null, 2)
+);
+  console.log("SENT PAYLOAD:", payload);
+
+  throw error;
+}
   };
 
   const uploadPostMedia = async (
@@ -669,47 +646,162 @@ const handleDone = async () => {
                 </h2>
               </div>
 
-              {/* CATEGORY */}
-              <div>
-                <label className="mb-2 block font-medium">
-                  Category
-                </label>
+             
+{/* CATEGORY SELECT BUTTON */}
+<div>
+  <label className="mb-2 block font-medium">
+    Category
+  </label>
 
-                <select
-                  value={selectedSubcategory}
-                  onChange={(e) =>
-                    setSelectedSubcategory(e.target.value)
-                  }
-                  disabled={
-                    loadingSubcategories ||
-                    !storeCategory
-                  }
-                  className="w-full rounded-xl border px-4 py-3 bg-white"
+  <button
+    type="button"
+    onClick={() => {
+      setCategorySearch("");
+      setIsCategoryModalOpen(true);
+    }}
+    disabled={loadingSubcategories}
+    className="flex w-full items-center justify-between rounded-xl border bg-white px-4 py-3 text-left hover:border-blue-500 disabled:bg-gray-100"
+  >
+    <span className={selectedSubcategory ? "text-gray-900" : "text-gray-400"}>
+      {loadingSubcategories
+        ? "Loading categories..."
+        : selectedSubcategory || "Select Category"}
+    </span>
+
+    <span className="text-gray-500">⌕</span>
+  </button>
+</div>
+
+{/* CATEGORY SEARCH MODAL */}
+{isCategoryModalOpen && (
+  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+
+      {/* HEADER */}
+      <div className="flex items-center justify-between border-b p-4">
+        <h2 className="text-lg font-semibold">
+          Select Category
+        </h2>
+
+        <button
+          type="button"
+          onClick={() => setIsCategoryModalOpen(false)}
+          className="rounded-full p-2 hover:bg-gray-100"
+        >
+          <X size={22} />
+        </button>
+      </div>
+
+      {/* SEARCH */}
+      <div className="border-b p-4">
+        <input
+          type="text"
+          value={categorySearch}
+          onChange={(e) => setCategorySearch(e.target.value)}
+          placeholder="Search category..."
+          autoFocus
+          className="w-full rounded-xl border px-4 py-3 outline-none focus:border-blue-500"
+        />
+      </div>
+
+      {/* CATEGORY LIST */}
+      <div className="flex-1 overflow-y-auto p-4">
+
+        {/* STORE CATEGORIES */}
+        {storeSubcategories.filter((item) =>
+          `${item.category} ${item.subCategory}`
+            .toLowerCase()
+            .includes(categorySearch.toLowerCase())
+        ).length > 0 && (
+          <div className="mb-5">
+            <h3 className="mb-2 text-sm font-semibold text-blue-600">
+              Store Categories ({storeCategory})
+            </h3>
+
+            {storeSubcategories
+              .filter((item) =>
+                `${item.category} ${item.subCategory}`
+                  .toLowerCase()
+                  .includes(categorySearch.toLowerCase())
+              )
+              .map((item) => (
+                <button
+                  type="button"
+                  key={`store-${item.category}-${item.subCategory}`}
+                  onClick={() => {
+                    setSelectedSubcategory(item.subCategory);
+                    setIsCategoryModalOpen(false);
+                  }}
+                  className={`mb-1 w-full rounded-lg px-3 py-3 text-left hover:bg-blue-50 ${
+                    selectedSubcategory === item.subCategory
+                      ? "bg-blue-50 font-semibold text-blue-600"
+                      : "text-gray-700"
+                  }`}
                 >
-                  <option value="">
-                    {loadingSubcategories
-                      ? "Loading categories..."
-                      : "Select Category"}
-                  </option>
+                  {item.subCategory}
+                </button>
+              ))}
+          </div>
+        )}
 
-                  {subcategories.map(
-                    (subcategory) => (
-                      <option
-                        key={subcategory}
-                        value={subcategory}
-                      >
-                        {subcategory}
-                      </option>
-                    )
-                  )}
-                </select>
+        {/* ALL CATEGORIES */}
+        <div>
+          <h3 className="mb-2 text-sm font-semibold text-gray-500">
+            All Categories
+          </h3>
 
-                {storeCategory && (
-                  <p className="mt-2 text-xs text-gray-500">
-                    Store Category: {storeCategory}
-                  </p>
-                )}
-              </div>
+          {allSubcategories
+            .filter((item) =>
+              `${item.category} ${item.subCategory}`
+                .toLowerCase()
+                .includes(categorySearch.toLowerCase())
+            )
+            .map((item) => (
+              <button
+                type="button"
+                key={`all-${item.category}-${item.subCategory}`}
+                onClick={() => {
+                  setSelectedSubcategory(item.subCategory);
+                  setIsCategoryModalOpen(false);
+                }}
+                className={`mb-1 w-full rounded-lg px-3 py-3 text-left hover:bg-blue-50 ${
+                  selectedSubcategory === item.subCategory
+                    ? "bg-blue-50 font-semibold text-blue-600"
+                    : "text-gray-700"
+                }`}
+              >
+                <span className="block text-sm font-medium">
+                  {item.subCategory}
+                </span>
+                <span className="text-xs text-gray-400">
+                  {item.category}
+                </span>
+              </button>
+            ))}
+        </div>
+
+        {/* NO RESULT */}
+        {storeSubcategories.every((item) =>
+          !`${item.category} ${item.subCategory}`
+            .toLowerCase()
+            .includes(categorySearch.toLowerCase())
+        ) &&
+          allSubcategories.every((item) =>
+            !`${item.category} ${item.subCategory}`
+              .toLowerCase()
+              .includes(categorySearch.toLowerCase())
+          ) && (
+            <p className="py-8 text-center text-sm text-gray-500">
+              No categories found.
+            </p>
+          )}
+      </div>
+    </div>
+  </div>
+)}
+
+
+
 
               {/* COLOR */}
 {/* COLOR */}

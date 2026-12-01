@@ -6,9 +6,24 @@ import { useRouter } from "next/navigation";
 import { CreditCard, CheckCircle2, AlertCircle } from "lucide-react";
 import { getMyStores } from "@/app/services/storeApi";
 
+interface Plan {
+  _id?: string;
+  name?: string;
+  price?: number;
+  durationMonths?: number;
+}
+
+interface PopulatedSubscription {
+  _id?: string;
+  planId?: string | Plan;
+  status?: string;
+  paymentStatus?: string;
+  expireAt?: string | Date | null;
+}
+
 interface StoreSubscription {
-  subscriptionId?: string | { _id?: string } | null;
-  expireAt?: string | null;
+  subscriptionId?: string | PopulatedSubscription | null;
+  expireAt?: string | Date | null;
 }
 
 interface StoreData {
@@ -23,6 +38,7 @@ export default function StoreSubscriptionCard() {
   const [hasActivePlan, setHasActivePlan] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selectedStoreId, setSelectedStoreId] = useState("");
+  const [activePlanName, setActivePlanName] = useState("");
 
   const checkSubscription = useCallback(async () => {
   try {
@@ -56,28 +72,42 @@ export default function StoreSubscriptionCard() {
       return;
     }
 
-    // Always use custom/public storeId
-    const publicStoreId = selectedStore.storeId || "";
+   // Always use custom/public storeId
+const publicStoreId = selectedStore.storeId || "";
 
-    setSelectedStoreId(publicStoreId);
+setSelectedStoreId(publicStoreId);
 
-    const subscription = selectedStore.subscription;
+// YAHAN PASTE KARO
+const subscription = selectedStore.subscription;
 
-    const subscriptionId =
-      typeof subscription?.subscriptionId === "object"
-        ? subscription.subscriptionId?._id
-        : subscription?.subscriptionId;
+const subscriptionData =
+  typeof subscription?.subscriptionId === "object" &&
+  subscription.subscriptionId !== null
+    ? subscription.subscriptionId
+    : null;
 
-    const expiryTime = subscription?.expireAt
-      ? new Date(subscription.expireAt).getTime()
-      : NaN;
+const planData =
+  typeof subscriptionData?.planId === "object" &&
+  subscriptionData.planId !== null
+    ? subscriptionData.planId
+    : null;
 
-    const active =
-      Boolean(subscriptionId) &&
-      Number.isFinite(expiryTime) &&
-      expiryTime >= Date.now();
+const subscriptionId = subscriptionData?._id;
 
-    setHasActivePlan(active);
+const expiryTime = subscription?.expireAt
+  ? new Date(subscription.expireAt).getTime()
+  : NaN;
+
+const active =
+  Boolean(subscriptionId) &&
+  Number.isFinite(expiryTime) &&
+  expiryTime >= Date.now();
+
+setHasActivePlan(active);
+
+setActivePlanName(
+  active ? planData?.name || "" : ""
+);
 
   } catch (error) {
     console.error("SUBSCRIPTION CHECK ERROR:", error);
@@ -120,7 +150,7 @@ return (
       flex
       w-full
       items-center
-      justify-between
+      
       rounded-xl
       border
       border-slate-200
@@ -167,9 +197,9 @@ return (
                   : "text-amber-700"
               }`}
             >
-              {hasActivePlan
-                ? "Active Plan"
-                : "No Active Plan"}
+{hasActivePlan
+  ? activePlanName || "Active Plan"
+  : "No Active Plan"}
             </span>
           </div>
         )}
@@ -177,7 +207,7 @@ return (
     </div>
 
     {/* RIGHT SIDE: Subscription Button */}
-    <button
+    {/* <button
       type="button"
       onClick={openPlans}
       disabled={loading || !selectedStoreId}
@@ -197,7 +227,7 @@ return (
       "
     >
       Subscription Plan
-    </button>
+    </button> */}
   </div>
 );
 

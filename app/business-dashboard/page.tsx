@@ -1080,8 +1080,8 @@ const getTimeAgo = (date?: string) => {
         DASHBOARD HEADER
     ================================= */}
 
-    <div className="flex items-start justify-between">
-  <div>
+    <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+  <div className="w-full min-w-0 md:w-auto">
     <h1 className="text-[22px] font-bold text-slate-900 md:text-[32px]">
       Dashboard
     </h1>
@@ -1089,8 +1089,8 @@ const getTimeAgo = (date?: string) => {
     <p className="mt-1 hidden text-sm text-slate-500 md:block">
       Welcome back! Here's what's happening with your store.
     </p>
-  {/* MOBILE SUBSCRIPTION STATUS */}
-<StoreSubscriptionCard />
+
+    <StoreSubscriptionCard />
   </div>
 
   <p className="hidden text-sm font-medium text-slate-500 md:block">

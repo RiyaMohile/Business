@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 
 interface User {
   _id: string;
-  name: string;
+  name?: string;
   username: string;
   phoneNumber?: string;
   isAdmin: boolean;
@@ -45,9 +45,9 @@ export default function UserRow({
       }
       className="cursor-pointer hover:bg-gray-50"
     >
-      <td className="p-4">
-        {user.name}
-      </td>
+     <td className="p-4">
+  {user.name || "-"}
+</td>
 
       <td>
         <Link

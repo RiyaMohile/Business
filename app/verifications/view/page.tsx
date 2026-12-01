@@ -306,7 +306,7 @@ const reject = async () => {
                     Username :
                   </span>{" "}
 
-                  @{verification.userId.username}
+                  {verification.userId.username}
 
                 </div>
 

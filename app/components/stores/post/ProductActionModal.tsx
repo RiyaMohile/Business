@@ -239,16 +239,20 @@ const handleDownloadBarcode = () => {
       <div
   className="
     relative
-    w-full
-    max-w-md
-    md:max-h-[calc(100dvh-8rem)]
-    overflow-y-auto
-    rounded-2xl
-    bg-white
-    p-5
-    shadow-xl
-    overscroll-contain
-    sm:max-h-[calc(100dvh-3rem)]
+flex
+w-full
+max-w-md
+max-h-[80dvh]
+flex-col
+overflow-y-auto
+overscroll-contain
+rounded-2xl
+bg-white
+p-4
+shadow-xl
+sm:max-h-[calc(100dvh-3rem)]
+md:max-h-[calc(100dvh-8rem)]
+md:p-5 mt-10 sm:mt-0
   "
   onClick={(e) => e.stopPropagation()}
 >
@@ -566,12 +570,16 @@ const handleDownloadBarcode = () => {
   >
     <div
       className="
-        w-full max-w-sm
-        rounded-2xl
-        bg-white
-        p-6
-        shadow-2xl
-      "
+  w-full
+  max-w-sm
+  max-h-[75dvh]
+  overflow-y-auto
+  overscroll-contain
+  rounded-2xl
+  bg-white
+  p-5
+  shadow-2xl
+"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
@@ -662,8 +670,9 @@ const handleDownloadBarcode = () => {
       <div
         className="
           w-full max-w-sm
-          max-h-[90vh]
-          overflow-y-auto
+          max-h-[75dvh]
+overflow-y-auto
+overscroll-contain
           rounded-2xl
           bg-white
           p-6

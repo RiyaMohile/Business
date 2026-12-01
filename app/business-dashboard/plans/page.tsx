@@ -43,8 +43,8 @@ function PlansContent() {
   const [message, setMessage] = useState("");
   const [showComingSoon, setShowComingSoon] = useState(false);
   const [selectedFilter, setSelectedFilter] = useState<
-  "all" | "monthly" | "quarterly" | "yearly"
->("all");
+  "monthly" | "quarterly" | "yearly"
+>("quarterly");
 
   const fetchPlans = useCallback(async () => {
     try {
@@ -82,17 +82,24 @@ function PlansContent() {
 
 
   const filteredPlans = useMemo(() => {
-  if (selectedFilter === "all") return plans;
-
   const durationMap = {
     monthly: 1,
     quarterly: 3,
     yearly: 12,
   };
 
-  return plans.filter(
-    (plan) => plan.durationMonths === durationMap[selectedFilter]
-  );
+  return plans
+    .filter(
+      (plan) =>
+        plan.durationMonths === durationMap[selectedFilter]
+    )
+    .sort((a, b) => {
+      const aIsPlus = a.name.toLowerCase().includes("plus");
+      const bIsPlus = b.name.toLowerCase().includes("plus");
+
+      // Normal plan first, Plus plan afterwards
+      return Number(aIsPlus) - Number(bIsPlus);
+    });
 }, [plans, selectedFilter]);
 
 
@@ -255,11 +262,9 @@ if (!window.Razorpay) {
             </div>
           )}
 
-          {!loading && plans.length > 0 && (
+         {!loading && plans.length > 0 && (
   <div className="mb-8 flex flex-wrap justify-center gap-3">
-
     {[
-      { label: "All Plans", value: "all" },
       { label: "Monthly", value: "monthly" },
       { label: "Quarterly", value: "quarterly" },
       { label: "Yearly", value: "yearly" },
@@ -267,7 +272,11 @@ if (!window.Razorpay) {
       <button
         key={filter.value}
         type="button"
-        onClick={() => setSelectedFilter(filter.value as typeof selectedFilter)}
+        onClick={() =>
+          setSelectedFilter(
+            filter.value as typeof selectedFilter
+          )
+        }
         className={`rounded-full border px-6 py-2.5 text-sm font-semibold transition ${
           selectedFilter === filter.value
             ? "border-purple-600 bg-purple-600 text-white shadow-md"
@@ -277,10 +286,8 @@ if (!window.Razorpay) {
         {filter.label}
       </button>
     ))}
-
   </div>
 )}
-
           {loading ? (
             <div className="py-16 text-center text-slate-600">
               Loading subscription plans...

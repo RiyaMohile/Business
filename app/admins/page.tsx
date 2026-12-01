@@ -32,6 +32,7 @@ export default function AdminPage() {
   const [storesLoading, setStoresLoading] = useState(false);
 
   const [search, setSearch] = useState("");
+  const [hasSearched, setHasSearched] = useState(false);
 
   const [isSuperAdmin, setIsSuperAdmin] =
     useState<boolean | null>(null);
@@ -121,28 +122,28 @@ export default function AdminPage() {
   // ==========================================
 
   const searchUsers = async () => {
-    if (!search.trim()) {
-      fetchUsers();
-      return;
-    }
+  setHasSearched(true);
 
-    try {
-      setLoading(true);
+  if (!search.trim()) {
+    fetchUsers();
+    return;
+  }
 
-      const { data } = await api.get(
-        `/user/search?username=${encodeURIComponent(
-          search
-        )}`
-      );
+  try {
+    setLoading(true);
 
-      setUsers(data.users || []);
-    } catch (err) {
-      console.log(err);
-      alert("Unable to search users");
-    } finally {
-      setLoading(false);
-    }
-  };
+    const { data } = await api.get(
+      `/user/search?username=${encodeURIComponent(search)}`
+    );
+
+    setUsers(data.users || []);
+  } catch (err) {
+    console.log(err);
+    alert("Unable to search users");
+  } finally {
+    setLoading(false);
+  }
+};
 
   // ==========================================
   // FETCH STORES
@@ -234,12 +235,13 @@ export default function AdminPage() {
         />
 
         <UserTable
-          users={users}
-          stores={stores}
-          storesLoading={storesLoading}
-          loading={loading}
-          onRefresh={fetchUsers}
-        />
+  users={users}
+  stores={stores}
+  storesLoading={storesLoading}
+  loading={loading}
+  hasSearched={hasSearched}
+  onRefresh={fetchUsers}
+/>
       </main>
     </div>
   );

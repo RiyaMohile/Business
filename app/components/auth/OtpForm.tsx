@@ -661,7 +661,7 @@ if (otpType === "register") {
                 RESEND OTP
             ======================================= */}
 
-            <div className="mt-6 text-center">
+            {/* <div className="mt-6 text-center">
 
               {timer > 0 ? (
                 <p className="text-sm text-slate-500">
@@ -702,7 +702,7 @@ if (otpType === "register") {
                 </button>
               )}
 
-            </div>
+            </div> */}
 
             {/* ======================================
                 SECURITY MESSAGE

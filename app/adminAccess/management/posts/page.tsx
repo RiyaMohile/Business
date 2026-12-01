@@ -11,7 +11,11 @@ import {
   MapPin,
   Search,
   Upload,
+  Trash2,
+  FileText,
   X,
+  Pencil,
+Save,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -63,6 +67,39 @@ interface PostItem {
   media: PostMedia[];
 }
 
+interface DeletedPostImage {
+  postMongoId: string;
+  postId: string;
+  topic: string;
+  imageId: string;
+  mediaName: string;
+  mediaUrl: string;
+  mediaPath?: string;
+  isDeleted: boolean;
+}
+
+interface VerificationFile {
+  fileName: string;
+  fileUrl: string;
+  filePath: string;
+}
+
+interface VerificationDocument {
+  _id: string;
+  status: "PENDING" | "REJECTED";
+  legalProof?: {
+    proofType: string;
+    legaldocument?: VerificationFile;
+  };
+  addressProof?: {
+    proofType: string;
+    customType?: string;
+    addressdocument?: VerificationFile;
+  };
+  submittedAt?: string;
+  rejectionReason?: string;
+}
+
 export default function PostManagementPage() {
   const router = useRouter();
 
@@ -78,6 +115,27 @@ export default function PostManagementPage() {
   >({});
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const [verifications, setVerifications] = useState<
+  VerificationDocument[]
+>([]);
+
+const [verificationLoading, setVerificationLoading] = useState(false);
+
+const [deletingDocument, setDeletingDocument] = useState("");
+
+const [deletingImage, setDeletingImage] = useState("");
+const [deletingActiveImage, setDeletingActiveImage] = useState("");
+
+const [showDocuments, setShowDocuments] = useState(false);
+const [deletedImages, setDeletedImages] = useState<DeletedPostImage[]>([]);
+const [deletedImagesLoading, setDeletedImagesLoading] = useState(false);
+const [showDeletedImages, setShowDeletedImages] = useState(false);
+
+const [editingPostId, setEditingPostId] = useState("");
+const [editName, setEditName] = useState("");
+const [editDescription, setEditDescription] = useState("");
+const [savingPost, setSavingPost] = useState("");
 
   
 const fetchPosts = useCallback(async () => {
@@ -118,19 +176,19 @@ const fetchPosts = useCallback(async () => {
         : [];
 
     // Keep only posts having exactly one active image.
-    const filteredPosts = fetchedPosts.filter((post) => {
-      const activeMedia = Array.isArray(post.media)
-        ? post.media.filter(
-            (media) =>
-              media.isDeleted !== true &&
-              typeof media.mediaUrl === "string" &&
-              media.mediaUrl.trim() !== ""
-          )
-        : [];
+    // Show posts having at least one active image.
+const filteredPosts = fetchedPosts.filter((post) => {
+  const activeMedia = Array.isArray(post.media)
+    ? post.media.filter(
+        (media) =>
+          media.isDeleted !== true &&
+          typeof media.mediaUrl === "string" &&
+          media.mediaUrl.trim() !== ""
+      )
+    : [];
 
-      // This page is intended to show posts with exactly one active image.
-      return activeMedia.length === 1;
-    });
+  return activeMedia.length > 0;
+});
 
     console.log(
   "Posts received:",
@@ -158,30 +216,130 @@ const fetchPosts = useCallback(async () => {
   }
 }, [city]);
 
+const fetchDeletedImages = useCallback(async () => {
+  try {
+    setDeletedImagesLoading(true);
+    setError("");
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      "http://localhost:5000/v2/api/post/deleted-images",
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Failed to fetch deleted images.");
+    }
+
+    const images = Array.isArray(result.images)
+      ? result.images
+      : Array.isArray(result.data?.images)
+        ? result.data.images
+        : [];
+
+    setDeletedImages(images);
+  } catch (error) {
+    console.error("FETCH DELETED IMAGES ERROR:", error);
+    setError(
+      error instanceof Error ? error.message : "Unable to fetch deleted images."
+    );
+  } finally {
+    setDeletedImagesLoading(false);
+  }
+}, []);
+
+const fetchVerifications = useCallback(async () => {
+  try {
+    setVerificationLoading(true);
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      "http://localhost:5000/v1/api/business-verification/admin/deletable-documents",
+      {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Failed to fetch verification documents"
+      );
+    }
+
+    setVerifications(result.data || []);
+  } catch (error) {
+    console.error("FETCH VERIFICATIONS ERROR:", error);
+
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Unable to fetch verification documents"
+    );
+  } finally {
+    setVerificationLoading(false);
+  }
+}, []);
+
 
   useEffect(() => {
     fetchPosts();
   }, [fetchPosts]);
 
-  const handleFileChange = (
-    postId: string,
-    fileList: FileList | null
-  ) => {
-    if (!fileList) return;
+  useEffect(() => {
+  fetchVerifications();
+}, [fetchVerifications]);
 
-    const files = Array.from(fileList);
+  
+const handleFileChange = (
+  postId: string,
+  fileList: FileList | null
+) => {
+  if (!fileList || fileList.length === 0) return;
 
-    if (files.some((file) => !file.type.startsWith("image/"))) {
-      setError("Please select image files only.");
-      return;
-    }
+  const newFiles = Array.from(fileList);
 
-    setError("");
-    setSelectedFiles((previous) => ({
-      ...previous,
-      [postId]: files,
-    }));
-  };
+  if (newFiles.some((file) => !file.type.startsWith("image/"))) {
+    setError("Please select image files only.");
+    return;
+  }
+
+  const existingFiles = selectedFiles[postId] || [];
+  const combinedFiles = [...existingFiles, ...newFiles];
+
+  if (combinedFiles.length > 3) {
+    setError("You can select a maximum of 3 images per upload.");
+    return;
+  }
+
+  setError("");
+
+  setSelectedFiles((previous) => ({
+    ...previous,
+    [postId]: combinedFiles,
+  }));
+};
+
 
   
 const handleUpload = async (postId: string) => {
@@ -326,6 +484,254 @@ const handleUpload = async (postId: string) => {
     setCurrentPage(1);
   }, [search, city, pageSize]);
 
+  const handleDeleteDocument = async (
+  verificationId: string,
+  documentType: "legalProof" | "addressProof"
+) => {
+  const confirmed = window.confirm(
+    `Are you sure you want to permanently delete this ${documentType} document? This action cannot be undone.`
+  );
+
+  if (!confirmed) return;
+
+  const key = `${verificationId}-${documentType}`;
+
+  try {
+    setDeletingDocument(key);
+    setError("");
+    setSuccess("");
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      `http://localhost:5000/v1/api/business-verification/admin/${encodeURIComponent(
+        verificationId
+      )}/document/${documentType}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Document deletion failed"
+      );
+    }
+
+    setSuccess(result.message || "Document permanently deleted.");
+
+    // Refresh verification records
+    await fetchVerifications();
+  } catch (error) {
+    console.error("DELETE DOCUMENT ERROR:", error);
+
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Unable to delete document"
+    );
+  } finally {
+    setDeletingDocument("");
+  }
+};
+const handleEditPost = (post: PostItem) => {
+  setEditingPostId(post.postId);
+  setEditName(post.topic || "");
+  setEditDescription(post.description || "");
+  setError("");
+  setSuccess("");
+};
+
+const handleUpdatePostDetails = async (postId: string) => {
+  if (!editName.trim()) {
+    setError("Post name cannot be empty.");
+    return;
+  }
+
+  try {
+    setSavingPost(postId);
+    setError("");
+    setSuccess("");
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      `http://localhost:5000/v2/api/post/${encodeURIComponent(postId)}/details`,
+      {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: editName.trim(),
+          description: editDescription.trim(),
+        }),
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Post details update failed.");
+    }
+
+    setSuccess(result.message || "Post details updated successfully.");
+    setEditingPostId("");
+    setEditName("");
+    setEditDescription("");
+
+    await fetchPosts();
+  } catch (error) {
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Unable to update post details."
+    );
+  } finally {
+    setSavingPost("");
+  }
+};
+
+
+const handleAdminDeleteImage = async (
+  post: PostItem,
+  media: PostMedia
+) => {
+  if (!post._id || !media._id) {
+    setError("Post ID or image ID is missing.");
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Are you sure you want to delete "${media.mediaName}"?`
+  );
+
+  if (!confirmed) return;
+
+  const key = `${post._id}-${media._id}`;
+
+  try {
+    setDeletingActiveImage(key);
+    setError("");
+    setSuccess("");
+
+    const token = localStorage.getItem("token");
+
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      `http://localhost:5000/v2/api/post/admin-delete-media/${encodeURIComponent(
+        post._id
+      )}/${encodeURIComponent(media._id)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        result.message || "Image deletion failed."
+      );
+    }
+
+    setSuccess(
+      result.message || "Image deleted successfully."
+    );
+
+    // Refresh posts to remove deleted image from active list
+    await fetchPosts();
+
+  } catch (error) {
+    console.error("ADMIN DELETE IMAGE ERROR:", error);
+
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Unable to delete image."
+    );
+  } finally {
+    setDeletingActiveImage("");
+  }
+};
+
+const handlePermanentDeleteImage = async (image: DeletedPostImage) => {
+  if (!image.postMongoId || !image.imageId) {
+    setError("Post MongoDB ID or image ID is missing.");
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Permanently delete "${image.mediaName}" from Firebase Storage and database? This cannot be undone.`
+  );
+
+  if (!confirmed) return;
+
+  const key = `${image.postMongoId}-${image.imageId}`;
+
+  try {
+    setDeletingImage(key);
+    setError("");
+    setSuccess("");
+
+    const token = localStorage.getItem("token");
+    if (!token) {
+      throw new Error("Please login as admin.");
+    }
+
+    const response = await fetch(
+      `http://localhost:5000/v2/api/post/admin/deleted-images/${encodeURIComponent(
+        image.postMongoId
+      )}/${encodeURIComponent(image.imageId)}`,
+      {
+        method: "DELETE",
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.message || "Permanent image deletion failed.");
+    }
+
+    setSuccess(result.message || "Image permanently deleted.");
+    await fetchDeletedImages();
+    await fetchPosts();
+  } catch (error) {
+    console.error("PERMANENT IMAGE DELETE ERROR:", error);
+    setError(
+      error instanceof Error
+        ? error.message
+        : "Unable to permanently delete image."
+    );
+  } finally {
+    setDeletingImage("");
+  }
+};
+
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-7xl">
@@ -349,14 +755,41 @@ const handleUpload = async (postId: string) => {
               View posts, filter by city, download images and upload multiple images.
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+  <div className="flex h-12 items-center gap-2 rounded-xl border border-purple-100 bg-white px-4 shadow-sm">
+    <Images className="text-purple-600" size={20} />
+    <span className="text-sm font-semibold text-slate-700">
+      {visiblePosts.length} Posts
+    </span>
+  </div>
 
-          <div className="flex h-12 items-center gap-2 rounded-xl border border-purple-100 bg-white px-4 shadow-sm">
-            <Images className="text-purple-600" size={20} />
-            <span className="text-sm font-semibold text-slate-700">
-              {visiblePosts.length} Posts
-            </span>
-          </div>
+  <button
+    type="button"
+    onClick={() => {
+      setShowDocuments(true);
+      fetchVerifications();
+    }}
+    className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-red-700"
+  >
+    <Trash2 size={17} />
+    Delete Documents
+  </button>
+
+  <button
+    type="button"
+    onClick={() => {
+      setShowDeletedImages(true);
+      fetchDeletedImages();
+    }}
+    className="inline-flex items-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-rose-800"
+  >
+    <Images size={17} />
+    Deleted Images
+  </button>
+</div>
         </div>
+
+        
 
         {/* FILTERS */}
         <div className="mb-6 grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:grid-cols-[1fr_1.5fr_auto] md:items-end">
@@ -460,6 +893,307 @@ const handleUpload = async (postId: string) => {
           </div>
         )}
 
+
+{/* DELETED IMAGES */}
+{showDeletedImages && (
+  <section className="mb-8 overflow-hidden rounded-2xl border border-red-200 bg-white shadow-sm">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-red-100 p-5">
+      <div>
+        <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+          <Trash2 className="text-red-600" size={21} />
+          Deleted Images
+        </h2>
+        <p className="mt-1 text-sm text-slate-500">
+          Images marked with media.isDeleted = true. Permanently delete them from Firebase Storage and the database.
+        </p>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span className="rounded-lg bg-red-50 px-3 py-2 text-sm font-semibold text-red-700">
+          {deletedImages.length} Images
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowDeletedImages(false)}
+          className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+        >
+          <X size={16} />
+          Close
+        </button>
+      </div>
+    </div>
+
+    {deletedImagesLoading ? (
+      <div className="flex items-center justify-center gap-2 p-10 text-sm text-slate-500">
+        <Loader2 className="animate-spin" size={20} />
+        Loading deleted images...
+      </div>
+    ) : deletedImages.length === 0 ? (
+      <div className="p-10 text-center">
+        <Images className="mx-auto mb-3 text-slate-300" size={36} />
+        <p className="font-semibold text-slate-700">No deleted images found</p>
+      </div>
+    ) : (
+      <div className="grid grid-cols-2 gap-4 p-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+        {deletedImages.map((image) => {
+          const deleteKey = `${image.postMongoId}-${image.imageId}`;
+
+          return (
+            <div
+              key={deleteKey}
+              className="overflow-hidden rounded-xl border border-red-200 bg-white"
+            >
+              {image.mediaUrl ? (
+                <a
+                  href={image.mediaUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="block aspect-square bg-slate-100"
+                >
+                  <img
+                    src={image.mediaUrl}
+                    alt={image.mediaName || image.topic || "Deleted post image"}
+                    className="h-full w-full object-cover opacity-80"
+                    loading="lazy"
+                  />
+                </a>
+              ) : (
+                <div className="flex aspect-square items-center justify-center bg-slate-100 text-xs text-slate-400">
+                  Image unavailable
+                </div>
+              )}
+
+              <div className="space-y-2 p-3">
+                <p className="truncate text-sm font-semibold text-slate-800" title={image.mediaName}>
+                  {image.mediaName || "Deleted image"}
+                </p>
+                <p className="truncate text-xs text-slate-500" title={`${image.topic} (${image.postId})`}>
+                  {image.topic || "Untitled post"} · {image.postId}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handlePermanentDeleteImage(image)}
+                  disabled={deletingImage === deleteKey}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {deletingImage === deleteKey ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={14} />
+                  )}
+                  {deletingImage === deleteKey ? "Deleting..." : "Permanently Delete"}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    )}
+  </section>
+)}
+
+{/* VERIFICATION DOCUMENTS */}
+{showDocuments && (
+<section className="mb-8 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5">
+  <div>
+    <h2 className="flex items-center gap-2 text-lg font-bold text-slate-900">
+      <FileText className="text-purple-600" size={21} />
+      Verification Documents
+    </h2>
+
+    <p className="mt-1 text-sm text-slate-500">
+      Manage pending and rejected verification documents.
+    </p>
+  </div>
+
+  <div className="flex items-center gap-2">
+    <span className="rounded-lg bg-purple-50 px-3 py-2 text-sm font-semibold text-purple-700">
+      {verifications.length} Records
+    </span>
+
+    <button
+      type="button"
+      onClick={() => setShowDocuments(false)}
+      className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
+    >
+      <X size={16} />
+      Close
+    </button>
+  </div>
+</div>
+
+  {verificationLoading ? (
+    <div className="flex items-center justify-center gap-2 p-10 text-sm text-slate-500">
+      <Loader2 className="animate-spin" size={20} />
+      Loading verification documents...
+    </div>
+  ) : verifications.length === 0 ? (
+    <div className="p-10 text-center">
+      <FileText className="mx-auto mb-3 text-slate-300" size={35} />
+      <p className="font-semibold text-slate-700">
+        No pending or rejected documents found
+      </p>
+    </div>
+  ) : (
+    <div className="divide-y divide-slate-100">
+      {verifications.map((verification) => (
+        <div key={verification._id} className="space-y-4 p-5">
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-bold text-slate-800">
+                Verification ID
+              </p>
+
+              <p className="mt-1 break-all text-xs text-slate-500">
+                {verification._id}
+              </p>
+            </div>
+
+            <span
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                verification.status === "PENDING"
+                  ? "bg-amber-100 text-amber-700"
+                  : "bg-red-100 text-red-700"
+              }`}
+            >
+              {verification.status}
+            </span>
+          </div>
+
+          {/* LEGAL PROOF */}
+          {verification.legalProof?.legaldocument && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="rounded-lg bg-purple-50 p-3">
+                  <FileText className="text-purple-600" size={22} />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-800">
+                    Legal Proof
+                  </p>
+
+                  <p className="text-xs text-slate-500">
+                    {verification.legalProof.proofType}
+                  </p>
+
+                  <p className="mt-1 truncate text-xs text-slate-500">
+                    {verification.legalProof.legaldocument.fileName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={verification.legalProof.legaldocument.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  View
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDeleteDocument(
+                      verification._id,
+                      "legalProof"
+                    )
+                  }
+                  disabled={
+                    deletingDocument ===
+                    `${verification._id}-legalProof`
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deletingDocument ===
+                  `${verification._id}-legalProof` ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={14} />
+                  )}
+
+                  Delete Legal Proof
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* ADDRESS PROOF */}
+          {verification.addressProof?.addressdocument && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4">
+
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="rounded-lg bg-blue-50 p-3">
+                  <FileText className="text-blue-600" size={22} />
+                </div>
+
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-800">
+                    Address Proof
+                  </p>
+
+                  <p className="text-xs text-slate-500">
+                    {verification.addressProof.proofType}
+                    {verification.addressProof.customType
+                      ? ` - ${verification.addressProof.customType}`
+                      : ""}
+                  </p>
+
+                  <p className="mt-1 truncate text-xs text-slate-500">
+                    {verification.addressProof.addressdocument.fileName}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <a
+                  href={verification.addressProof.addressdocument.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  View
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDeleteDocument(
+                      verification._id,
+                      "addressProof"
+                    )
+                  }
+                  disabled={
+                    deletingDocument ===
+                    `${verification._id}-addressProof`
+                  }
+                  className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                >
+                  {deletingDocument ===
+                  `${verification._id}-addressProof` ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Trash2 size={14} />
+                  )}
+
+                  Delete Address Proof
+                </button>
+              </div>
+            </div>
+          )}
+
+        </div>
+      ))}
+    </div>
+  )}
+</section>
+)}
         {/* POST LIST */}
         <div className="space-y-6">
           {paginatedPosts.map((post) => {
@@ -534,10 +1268,79 @@ const handleUpload = async (postId: string) => {
                     </div>
                   </div>
 
-                  <span className="shrink-0 rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
-                    {activeMedia.length} Active Images
-                  </span>
+                 <div className="flex shrink-0 flex-wrap items-center gap-2">
+  <span className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-medium text-slate-600">
+    {activeMedia.length} Active Images
+  </span>
+
+  <button
+    type="button"
+    onClick={() =>
+      editingPostId === post.postId
+        ? setEditingPostId("")
+        : handleEditPost(post)
+    }
+    className="inline-flex items-center gap-2 rounded-lg border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-50"
+  >
+    <Pencil size={14} />
+    {editingPostId === post.postId ? "Cancel Edit" : "Edit Details"}
+  </button>
+</div>
                 </div>
+                {/* EDIT POST NAME AND DESCRIPTION */}
+{editingPostId === post.postId && (
+  <div className="border-b border-purple-100 bg-purple-50/40 p-5">
+    <div className="grid gap-4">
+
+      <div>
+        <label className="mb-2 block text-sm font-semibold text-slate-700">
+          Post Name
+        </label>
+
+        <input
+          type="text"
+          value={editName}
+          onChange={(event) => setEditName(event.target.value)}
+          placeholder="Enter post name"
+          maxLength={150}
+          className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-purple-500"
+        />
+      </div>
+
+      <div>
+        <label className="mb-2 block text-sm font-semibold text-slate-700">
+          Description
+        </label>
+
+        <textarea
+          value={editDescription}
+          onChange={(event) => setEditDescription(event.target.value)}
+          placeholder="Enter post description"
+          rows={4}
+          className="w-full resize-y rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-purple-500"
+        />
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => handleUpdatePostDetails(post.postId)}
+          disabled={savingPost === post.postId}
+          className="inline-flex items-center gap-2 rounded-lg bg-purple-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-purple-700 disabled:opacity-60"
+        >
+          {savingPost === post.postId ? (
+            <Loader2 size={16} className="animate-spin" />
+          ) : (
+            <Save size={16} />
+          )}
+
+          {savingPost === post.postId ? "Saving..." : "Save Changes"}
+        </button>
+      </div>
+
+    </div>
+  </div>
+)}
 
                 {/* IMAGE GRID */}
                 <div className="p-5">
@@ -569,20 +1372,45 @@ const handleUpload = async (postId: string) => {
                             {media.mediaName || `Image ${index + 1}`}
                           </p>
 
-                          <button
-                            type="button"
-                            onClick={() => downloadImage(media, post.postId)}
-                            className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-600 hover:border-purple-200 hover:text-purple-700"
-                          >
-                            <Download size={14} />
-                            Download
-                          </button>
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+
+  {/* DOWNLOAD BUTTON */}
+  <button
+    type="button"
+    onClick={() => downloadImage(media, post.postId)}
+    className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-semibold text-slate-600 hover:border-purple-200 hover:text-purple-700"
+  >
+    <Download size={14} />
+    Download
+  </button>
+
+  {/* ADMIN DELETE BUTTON */}
+  <button
+    type="button"
+    onClick={() => handleAdminDeleteImage(post, media)}
+    disabled={
+      deletingActiveImage === `${post._id}-${media._id}`
+    }
+    className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-2 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+  >
+    {deletingActiveImage === `${post._id}-${media._id}` ? (
+      <Loader2 size={14} className="animate-spin" />
+    ) : (
+      <Trash2 size={14} />
+    )}
+
+    {deletingActiveImage === `${post._id}-${media._id}`
+      ? "Deleting..."
+      : "Delete"}
+  </button>
+
+</div>
                         </div>
                       </div>
                     ))}
                   </div>
 
-                  {/* MULTIPLE IMAGE UPLOAD */}
+{/* MULTIPLE IMAGE UPLOAD */}
                   <div className="mt-6 rounded-xl border border-dashed border-purple-200 bg-purple-50/50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
@@ -592,7 +1420,7 @@ const handleUpload = async (postId: string) => {
                         </h3>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          Select multiple images. Maximum 10 per upload.
+                          Select multiple images. Maximum 3 per upload.
                         </p>
                       </div>
 
@@ -608,8 +1436,8 @@ const handleUpload = async (postId: string) => {
                           onChange={(event) => {
                             const chosen = event.target.files;
 
-                            if (chosen && chosen.length > 10) {
-                              setError("Select a maximum of 10 images per upload.");
+                            if (chosen && chosen.length > 3) {
+                              setError("Select a maximum of 3 images per upload.");
                               event.target.value = "";
                               return;
                             }
@@ -643,45 +1471,49 @@ const handleUpload = async (postId: string) => {
     </div>
 
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-      {files.map((file, index) => (
-        <div
-          key={`${file.name}-${file.lastModified}-${index}`}
-          className="overflow-hidden rounded-lg border border-slate-200"
-        >
-          <div className="aspect-square bg-slate-100">
-            <img
-              src={URL.createObjectURL(file)}
-              alt={file.name}
-              className="h-full w-full object-cover"
-            />
-          </div>
+      
+{files.map((file, index) => (
+  <div
+    key={`${file.name}-${file.lastModified}-${index}`}
+    className="relative overflow-hidden rounded-lg border border-slate-200"
+  >
+    <div className="relative aspect-square bg-slate-100">
+      <img
+        src={URL.createObjectURL(file)}
+        alt={file.name}
+        className="h-full w-full object-cover"
+      />
 
-          <div className="flex items-center justify-between gap-2 p-2">
-            <p
-              className="truncate text-xs text-slate-600"
-              title={file.name}
-            >
-              {file.name}
-            </p>
+      {/* Remove Image Button - Top Right */}
+      <button
+        type="button"
+        aria-label={`Remove ${file.name}`}
+        onClick={() =>
+          setSelectedFiles((previous) => ({
+            ...previous,
+            [post.postId]: (previous[post.postId] || []).filter(
+              (_, fileIndex) => fileIndex !== index
+            ),
+          }))
+        }
+        className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white text-red-600 shadow-md hover:bg-red-50"
+      >
+        <X size={17} />
+      </button>
+    </div>
 
-            <button
-              type="button"
-              aria-label={`Remove ${file.name}`}
-              onClick={() =>
-                setSelectedFiles((previous) => ({
-                  ...previous,
-                  [post.postId]: (previous[post.postId] || []).filter(
-                    (_, fileIndex) => fileIndex !== index
-                  ),
-                }))
-              }
-              className="shrink-0 text-red-500 hover:text-red-700"
-            >
-              <X size={16} />
-            </button>
-          </div>
-        </div>
-      ))}
+    {/* Image Name */}
+    <div className="p-2">
+      <p
+        className="truncate text-xs text-slate-600"
+        title={file.name}
+      >
+        {file.name}
+      </p>
+    </div>
+  </div>
+))}
+
     </div>
 
     <div className="mt-4 flex justify-end">
