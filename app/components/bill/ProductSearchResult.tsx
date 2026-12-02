@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Package, Plus } from "lucide-react";
+import { formatMoney, isProductDiscountActive, productDiscountPerUnit } from "./billing";
 
 export interface BillProduct {
   _id: string;
@@ -55,6 +56,9 @@ export default function ProductSearchResult({
   onAddToCart,
 }: ProductSearchResultProps) {
   const price = product.price?.amount ?? 0;
+  const discountActive = isProductDiscountActive(product.discount);
+  const discountPerUnit = productDiscountPerUnit(price, product.discount);
+  const finalPrice = price - discountPerUnit;
 
   const [selectedSize, setSelectedSize] = useState("");
 
@@ -102,6 +106,23 @@ export default function ProductSearchResult({
               {product.postId}
             </span>
           </p>
+
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            <span className={`text-sm font-bold ${discountActive ? "text-emerald-700" : "text-slate-800"}`}>
+              {formatMoney(finalPrice)}
+            </span>
+            {discountActive && (
+              <>
+                <span className="text-xs text-slate-400 line-through">{formatMoney(price)}</span>
+                <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                  {product.discount?.type === "percentage"
+                    ? `${product.discount.value}% off`
+                    : `${formatMoney(discountPerUnit)} off`}
+                  {product.discount?.title ? ` · ${product.discount.title}` : ""}
+                </span>
+              </>
+            )}
+          </div>
 
           {product.inventory && product.inventory.length > 1 && (
   <div className="mt-3">

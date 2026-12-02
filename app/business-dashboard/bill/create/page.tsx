@@ -21,6 +21,8 @@ import {
   isValidHsn,
   newRequestId,
   normalizePhone,
+  isProductDiscountActive,
+  productDiscountPerUnit,
 } from "../../../components/bill/billing";
 
 import DashboardSidebar from "@/app/components/DashboardSidebar";
@@ -253,18 +255,66 @@ export default function BillPage() {
 
   const totalItems = useMemo(() => cart.reduce((total, item) => total + item.quantity, 0), [cart]);
 
+  // If every product in the cart has the same active % discount, the bill
+  // discount is that percentage (auto-selected). Otherwise it is null and
+  // product discounts are applied per line.
+  const autoPercent = useMemo(() => {
+    if (cart.length === 0) return null;
+    let value: number | null = null;
+    for (const item of cart) {
+      const discount = item.discount;
+      if (!isProductDiscountActive(discount) || discount!.type !== "percentage") return null;
+      if (value === null) value = discount!.value!;
+      else if (value !== discount!.value) return null;
+    }
+    return value;
+  }, [cart]);
+
+  const lineDiscountApplies = autoPercent === null;
+
+  const autoApplied = useRef(false);
+  useEffect(() => {
+    if (autoPercent !== null) {
+      autoApplied.current = true;
+      setPayment((previous) => ({
+        ...previous,
+        discountType: "percentage",
+        discountValue: String(autoPercent),
+      }));
+    } else if (autoApplied.current) {
+      autoApplied.current = false;
+      setPayment((previous) => ({ ...previous, discountValue: "" }));
+    }
+  }, [autoPercent]);
+
   const preview = useMemo(
     () =>
       calculatePreview(
-        cart.map((item) => ({
-          unitPrice: item.price?.amount ?? 0,
+        cart.map((item) => {
+          const price = item.price?.amount ?? 0;
+          return {
+          // Product-level discount is applied before the bill-level discount.
+          unitPrice: price - (lineDiscountApplies ? productDiscountPerUnit(price, item.discount) : 0),
           quantity: item.quantity,
           gstRate: showTax ? item.gstRate : 0,
-        })),
+          };
+        }),
         payment.discountType,
         Number(payment.discountValue) || 0
       ),
-    [cart, payment.discountType, payment.discountValue, showTax]
+    [cart, payment.discountType, payment.discountValue, showTax, lineDiscountApplies]
+  );
+
+  const productDiscount = useMemo(
+    () =>
+      lineDiscountApplies
+        ? cart.reduce(
+            (total, item) =>
+              total + productDiscountPerUnit(item.price?.amount ?? 0, item.discount) * item.quantity,
+            0
+          )
+        : 0,
+    [cart, lineDiscountApplies]
   );
 
   // ==========================================
@@ -467,6 +517,8 @@ export default function BillPage() {
                 <BillSummary
                   totalItems={totalItems}
                   preview={preview}
+                  productDiscount={productDiscount}
+                  discountFromProducts={autoPercent !== null}
                   showTax={showTax}
                   payment={payment}
                   onPaymentChange={setPayment}

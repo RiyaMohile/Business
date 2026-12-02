@@ -103,6 +103,34 @@ export const formatMoney = (amount?: number | null) =>
     maximumFractionDigits: 2,
   })}`;
 
+// ------------------------------------------
+// PRODUCT DISCOUNT (set on the product itself)
+// ------------------------------------------
+
+export interface ProductDiscount {
+  title?: string;
+  expiry?: string;
+  type?: "percentage" | "flat";
+  value?: number;
+}
+
+/** True when the product discount has a usable type/value and has not expired. */
+export const isProductDiscountActive = (discount?: ProductDiscount | null, now = new Date()) => {
+  if (!discount?.type || !discount.value || discount.value <= 0) return false;
+  if (discount.expiry && new Date(discount.expiry).getTime() < now.getTime()) return false;
+  return true;
+};
+
+/** Rupee amount taken off one unit of a product (never more than the price). */
+export const productDiscountPerUnit = (price: number, discount?: ProductDiscount | null) => {
+  if (!isProductDiscountActive(discount)) return 0;
+  const raw =
+    discount!.type === "percentage"
+      ? (price * Math.min(discount!.value!, 100)) / 100
+      : discount!.value!;
+  return Math.min(Math.round(raw * 100) / 100, price);
+};
+
 /** "+91 78983 56009" for display. */
 export const formatPhone = (phone?: string | null) => {
   if (!phone) return "";

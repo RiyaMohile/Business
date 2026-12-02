@@ -22,6 +22,10 @@ export const emptyPayment: PaymentInfo = {
 interface BillSummaryProps {
   totalItems: number;
   preview: ReturnType<typeof calculatePreview>;
+  /** Total rupees taken off by product-level discounts (before the bill discount). */
+  productDiscount: number;
+  /** True when the bill discount was auto-selected from the products' % discount. */
+  discountFromProducts?: boolean;
   showTax: boolean;
   payment: PaymentInfo;
   onPaymentChange: (payment: PaymentInfo) => void;
@@ -30,12 +34,19 @@ interface BillSummaryProps {
   disabled?: boolean;
 }
 
+const DISCOUNT_TYPES: { value: PaymentInfo["discountType"]; label: string }[] = [
+  { value: "flat", label: "₹" },
+  { value: "percentage", label: "%" },
+];
+
 const input =
   "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100";
 
 export default function BillSummary({
   totalItems,
   preview,
+  productDiscount,
+  discountFromProducts = false,
   showTax,
   payment,
   onPaymentChange,
@@ -67,39 +78,105 @@ export default function BillSummary({
 
       {/* DISCOUNT */}
       <div className="border-b border-slate-100 px-4 py-3">
-        <label className="mb-1 block text-[11px] font-semibold text-slate-500">Discount on bill</label>
-        <div className="flex gap-2">
-          <select
-            value={payment.discountType}
-            onChange={(event) => set("discountType", event.target.value as PaymentInfo["discountType"])}
-            className={`${input} w-24 shrink-0 px-2`}
-          >
-            <option value="flat">₹ flat</option>
-            <option value="percentage">% off</option>
-          </select>
-          <input
-            type="number"
-            min={0}
-            max={payment.discountType === "percentage" ? 100 : undefined}
-            step="0.01"
-            inputMode="decimal"
-            value={payment.discountValue}
-            onChange={(event) => set("discountValue", event.target.value)}
-            placeholder="0"
-            className={input}
-          />
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-[11px] font-semibold text-slate-500">Discount on bill</span>
+          {payment.discountValue !== "" && (
+            <button
+              type="button"
+              onClick={() => set("discountValue", "")}
+              className="text-[11px] font-medium text-slate-400 hover:text-red-500"
+            >
+              Clear
+            </button>
+          )}
         </div>
-        {preview.discountExceeds && (
-          <p className="mt-1 text-[11px] text-red-600">Discount is more than the bill amount.</p>
+
+        <div className="flex items-stretch gap-2">
+          {/* Segmented ₹ / % toggle */}
+          <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5">
+            {DISCOUNT_TYPES.map((option) => {
+              const active = payment.discountType === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  onClick={() => set("discountType", option.value)}
+                  aria-pressed={active}
+                  className={`min-w-10 rounded-md px-3 text-sm font-semibold transition ${
+                    active ? "bg-white text-violet-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Value input with the unit shown inside the field */}
+          <div
+            className={`relative flex-1 rounded-lg border bg-white focus-within:ring-2 ${
+              preview.discountExceeds
+                ? "border-red-300 focus-within:border-red-400 focus-within:ring-red-100"
+                : "border-slate-200 focus-within:border-violet-500 focus-within:ring-violet-100"
+            }`}
+          >
+            {payment.discountType === "flat" && (
+              <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-sm text-slate-400">
+                ₹
+              </span>
+            )}
+            <input
+              type="number"
+              min={0}
+              max={payment.discountType === "percentage" ? 100 : undefined}
+              step="0.01"
+              inputMode="decimal"
+              value={payment.discountValue}
+              onChange={(event) => set("discountValue", event.target.value)}
+              placeholder="0"
+              className={`h-10 w-full rounded-lg bg-transparent pr-3 text-sm font-medium tabular-nums text-slate-800 outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none ${
+                payment.discountType === "flat" ? "pl-7" : "pl-3"
+              }`}
+            />
+            {payment.discountType === "percentage" && (
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-slate-400">
+                %
+              </span>
+            )}
+          </div>
+        </div>
+
+        {discountFromProducts && !preview.discountExceeds ? (
+          <p className="mt-1.5 text-[11px] font-medium text-emerald-700">
+            Auto-selected from the product discount ({payment.discountValue}%). Clear it to change.
+          </p>
+        ) : preview.discountExceeds ? (
+          <p className="mt-1.5 flex items-center gap-1 text-[11px] font-medium text-red-600">
+            Discount is more than the bill amount ({formatMoney(preview.subtotal)}).
+          </p>
+        ) : (
+          payment.discountType === "percentage" &&
+          payment.discountValue !== "" && (
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              {payment.discountValue}% of {formatMoney(preview.subtotal)}
+            </p>
+          )
         )}
       </div>
 
       {/* TOTALS */}
       <div className="space-y-2 px-4 py-4 text-sm">
         <Row label="Items" value={String(totalItems)} />
-        <Row label="Subtotal (MRP)" value={formatMoney(preview.subtotal)} />
+        <Row label="Subtotal (MRP)" value={formatMoney(preview.subtotal + productDiscount)} />
+        {productDiscount > 0 && (
+          <Row label="Product discount" value={`-${formatMoney(productDiscount)}`} accent="text-emerald-600" />
+        )}
         {preview.discount > 0 && (
-          <Row label="Discount" value={`-${formatMoney(preview.discount)}`} accent="text-emerald-600" />
+          <Row
+            label={discountFromProducts ? "Discount (product %)" : "Bill discount"}
+            value={`-${formatMoney(preview.discount)}`}
+            accent="text-emerald-600"
+          />
         )}
         {showTax && (
           <>

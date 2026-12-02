@@ -2,7 +2,7 @@
 
 import { Minus, Plus, Trash2 } from "lucide-react";
 import type { BillProduct } from "./ProductSearchResult";
-import { GST_RATES, formatMoney, isValidHsn } from "./billing";
+import { GST_RATES, formatMoney, isValidHsn, productDiscountPerUnit } from "./billing";
 
 export interface CartItem extends BillProduct {
   quantity: number;
@@ -63,6 +63,8 @@ export default function BillCart({
         <div className="divide-y divide-slate-100">
           {cart.map((item) => {
             const price = item.price?.amount ?? 0;
+            const productDiscount = productDiscountPerUnit(price, item.discount);
+            const unitPrice = price - productDiscount;
 
             const selectedInventory = item.inventory?.find(
               (inventoryItem) => inventoryItem.size === item.size
@@ -81,7 +83,22 @@ export default function BillCart({
                       Product No: {item.postId}
                       {item.size && <span className="font-medium text-slate-600"> · Size {item.size}</span>}
                     </p>
-                    <p className="mt-1 text-sm text-slate-700">{formatMoney(price)}</p>
+                    <p className="mt-1 text-sm text-slate-700">
+                      {productDiscount > 0 ? (
+                        <>
+                          <span className="font-semibold text-emerald-700">{formatMoney(unitPrice)}</span>
+                          <span className="ml-1.5 text-xs text-slate-400 line-through">{formatMoney(price)}</span>
+                        </>
+                      ) : (
+                        formatMoney(price)
+                      )}
+                    </p>
+                    {productDiscount > 0 && (
+                      <p className="mt-0.5 text-[11px] font-medium text-emerald-600">
+                        Product discount {formatMoney(productDiscount)} / unit
+                        {item.discount?.title ? ` · ${item.discount.title}` : ""}
+                      </p>
+                    )}
                   </div>
 
                   {/* QUANTITY */}
@@ -107,7 +124,7 @@ export default function BillCart({
 
                   {/* TOTAL + DELETE */}
                   <div className="w-24 text-right">
-                    <p className="text-sm font-semibold tabular-nums">{formatMoney(price * item.quantity)}</p>
+                    <p className="text-sm font-semibold tabular-nums">{formatMoney(unitPrice * item.quantity)}</p>
                     <button
                       type="button"
                       onClick={() => onRemove(item._id, item.size)}
