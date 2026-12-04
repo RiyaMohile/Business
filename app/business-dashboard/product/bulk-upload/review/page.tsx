@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import SubscriptionRequiredModal, {
+  isSubscriptionRequiredError,
+  subscriptionErrorMessage,
+} from "@/app/components/common/SubscriptionRequiredModal";
 import axios from "axios";
 import {
   ArrowLeft,
@@ -71,6 +75,8 @@ export default function BulkUploadReviewPage() {
   const router = useRouter();
 
   const [posts, setPosts] = useState<any[]>([]);
+  const [subscriptionMessage, setSubscriptionMessage] =
+    useState<string | null>(null);
 const [loading, setLoading] = useState(false);
 const [uploadProgress, setUploadProgress] = useState(0);
 const [imageUrls, setImageUrls] = useState<Record<number, string>>({});
@@ -368,11 +374,15 @@ const response = await axios.post(
         error.response?.data
       );
 
-      alert(
-        error.response?.data?.message ||
-          error.message ||
-          "Unable to upload posts."
-      );
+      if (isSubscriptionRequiredError(error)) {
+        setSubscriptionMessage(subscriptionErrorMessage(error));
+      } else {
+        alert(
+          error.response?.data?.message ||
+            error.message ||
+            "Unable to upload posts."
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -649,6 +659,12 @@ const response = await axios.post(
   </div>
 )}
 
+
+        <SubscriptionRequiredModal
+          open={subscriptionMessage !== null}
+          message={subscriptionMessage ?? undefined}
+          onClose={() => setSubscriptionMessage(null)}
+        />
       </main>
     </div>
   );

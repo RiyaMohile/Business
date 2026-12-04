@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 import {  useRouter } from "next/navigation";
+import SubscriptionRequiredModal, {
+  isSubscriptionRequiredError,
+  subscriptionErrorMessage,
+} from "@/app/components/common/SubscriptionRequiredModal";
 import {
   ArrowLeft,
   Upload,
@@ -88,6 +92,8 @@ export default function SimilarProductsReviewPage() {
   const [imageUrls, setImageUrls] =
     useState<Record<number, string>>({});
 
+  const [subscriptionMessage, setSubscriptionMessage] =
+    useState<string | null>(null);
   const [loading, setLoading] =
     useState(false);
 
@@ -351,11 +357,15 @@ export default function SimilarProductsReviewPage() {
         error.response?.data
       );
 
-      alert(
-        error.response?.data?.message ||
-          error.message ||
-          "Unable to add similar products."
-      );
+      if (isSubscriptionRequiredError(error)) {
+        setSubscriptionMessage(subscriptionErrorMessage(error));
+      } else {
+        alert(
+          error.response?.data?.message ||
+            error.message ||
+            "Unable to add similar products."
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -631,6 +641,12 @@ export default function SimilarProductsReviewPage() {
           </div>
         )}
 
+
+        <SubscriptionRequiredModal
+          open={subscriptionMessage !== null}
+          message={subscriptionMessage ?? undefined}
+          onClose={() => setSubscriptionMessage(null)}
+        />
       </main>
     </div>
   );
