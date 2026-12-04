@@ -2,6 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import SubscriptionRequiredModal, {
+  isSubscriptionRequiredError,
+  subscriptionErrorMessage,
+} from "@/app/components/common/SubscriptionRequiredModal";
+
 import axios from "axios";
 import { X } from "lucide-react";
 import {
@@ -25,6 +30,8 @@ interface SubcategoryItem {
 
 export default function CreateProductPage() {
   const router = useRouter();
+  const [subscriptionMessage, setSubscriptionMessage] =
+    useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const [topic, setTopic] = useState("");
@@ -475,8 +482,18 @@ const handleDone = async () => {
     await uploadPostMedia(postId);
 
     router.push("/business-dashboard/product");
-  } catch (error) {
+  } catch (error: any) {
     console.error(error);
+
+    if (isSubscriptionRequiredError(error)) {
+      setSubscriptionMessage(subscriptionErrorMessage(error));
+    } else {
+      alert(
+        error?.response?.data?.message ||
+          error?.message ||
+          "Unable to create product."
+      );
+    }
   } finally {
     setLoading(false);
   }
@@ -1361,6 +1378,12 @@ const handleDone = async () => {
 
         </div>
       </div>
+
+      <SubscriptionRequiredModal
+        open={subscriptionMessage !== null}
+        message={subscriptionMessage ?? undefined}
+        onClose={() => setSubscriptionMessage(null)}
+      />
     </main>
   );
 }
