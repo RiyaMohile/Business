@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Search, Store as StoreIcon } from "lucide-react";
+import { QrCode, Search, Store as StoreIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import api from "../../services/api";
+import StoreQrModal from "../../components/stores/StoreQrModal";
 
 interface Store {
   _id: string;
@@ -43,6 +44,7 @@ export default function StoreManagementPage() {
 
 const [savingStores, setSavingStores] = useState(false);
 const [showStoreDashboard, setShowStoreDashboard] = useState(false);
+const [qrStore, setQrStore] = useState<Store | null>(null);
 
   // =====================================================
   // FETCH ADMIN + STORES
@@ -642,12 +644,26 @@ const saveSelectedStores = async () => {
 
                   <div className="mt-5 border-t border-gray-100 pt-4">
 
-                    <button
-  onClick={() => handleViewStore(store)}
-  className="rounded-lg bg-blue-600 px-4 py-2 text-white"
->
-  View Store
-</button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => handleViewStore(store)}
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-white"
+                      >
+                        View Store
+                      </button>
+
+                      {store.storeId && (
+                        <button
+                          type="button"
+                          onClick={() => setQrStore(store)}
+                          title="Store QR"
+                          className="flex items-center gap-1.5 rounded-lg bg-purple-50 px-3 py-2 text-sm font-medium text-purple-700 hover:bg-purple-100"
+                        >
+                          <QrCode size={18} />
+                          QR
+                        </button>
+                      )}
+                    </div>
 
                   </div>
 
@@ -676,6 +692,13 @@ const saveSelectedStores = async () => {
       )}
 
     </div>
+
+    <StoreQrModal
+      open={!!qrStore}
+      onClose={() => setQrStore(null)}
+      storeId={qrStore?.storeId ?? ""}
+      storeName={qrStore?.storeName ?? ""}
+    />
   </div>
 );
 }

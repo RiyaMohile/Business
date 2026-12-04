@@ -2,7 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { QrCode } from "lucide-react";
 import api from "../../../services/api";
+import StoreQrModal from "../../../components/stores/StoreQrModal";
 
 interface Store {
   _id: string;
@@ -35,6 +37,9 @@ export default function ViewStorePage() {
 
   const [error, setError] =
     useState("");
+
+  const [showQr, setShowQr] =
+    useState(false);
 
   useEffect(() => {
     const fetchStore = async () => {
@@ -142,17 +147,35 @@ setVerification(data.verification ?? null);
           </p>
         </div>
 
-        <button
-          onClick={() =>
-            router.push(
-              "/adminAccess/stores"
-            )
-          }
-          className="rounded-lg border px-4 py-2 text-sm"
-        >
-          Back
-        </button>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setShowQr(true)}
+            className="flex items-center gap-2 rounded-lg bg-purple-600 px-4 py-2 text-sm font-medium text-white hover:bg-purple-700"
+          >
+            <QrCode size={18} />
+            Store QR
+          </button>
+
+          <button
+            onClick={() =>
+              router.push(
+                "/adminAccess/stores"
+              )
+            }
+            className="rounded-lg border px-4 py-2 text-sm"
+          >
+            Back
+          </button>
+        </div>
       </div>
+
+      <StoreQrModal
+        open={showQr}
+        onClose={() => setShowQr(false)}
+        storeId={store.storeId}
+        storeName={store.storeName}
+      />
 
       {/* STORE DETAILS */}
 
