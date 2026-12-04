@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import domtoimage from "dom-to-image-more";
 import { Printer } from "lucide-react";
 
 /** Customer website store page; scanning the QR opens this. */
@@ -44,23 +43,39 @@ export default function StoreQrModal({
 
   const link = storePageUrl(storeId);
 
-  const handlePrint = async () => {
+  // Prints the card's own HTML (inline styles, QR is an inline SVG), so it
+  // stays sharp. <base> makes the logo path resolve on the print page, and
+  // zero page margins stop the browser adding its date/URL header and footer.
+  const handlePrint = () => {
     const el = cardRef.current;
     if (!el || printing) return;
+    setPrinting(true);
     try {
-      setPrinting(true);
-      const dataUrl = await domtoimage.toPng(el, {
-        quality: 1,
-        cacheBust: true,
-        width: el.scrollWidth * 3,
-        height: el.scrollHeight * 3,
-        style: { transform: "scale(3)", transformOrigin: "top left" },
-      });
       const win = window.open("", "_blank");
       if (!win) return;
-      win.document.write(`<!DOCTYPE html><html><head><title>Store QR - ${storeId}</title>
-<style>@page{margin:12mm}html,body{margin:0}body{display:flex;justify-content:center}img{width:90mm;margin-top:10mm}</style>
-</head><body><img src="${dataUrl}" onload="setTimeout(function(){window.print();window.close();},150)"/></body></html>`);
+      win.document.write(`<!DOCTYPE html><html><head>
+<base href="${window.location.origin}/">
+<title>Store QR - ${storeId}</title>
+<style>
+  @page { size: A4; margin: 0; }
+  html, body { margin: 0; background: #ffffff; }
+  body {
+    display: flex; justify-content: center; padding-top: 20mm;
+    font-family: ${FONT};
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+  .qr-card > div { border: 1px solid #E5E7EB; }
+</style>
+</head><body><div class="qr-card">${el.innerHTML}</div>
+<script>
+  var imgs = Array.prototype.slice.call(document.images);
+  Promise.all(imgs.map(function (i) {
+    return i.complete ? 1 : new Promise(function (r) { i.onload = i.onerror = r; });
+  })).then(function () {
+    setTimeout(function () { window.print(); window.close(); }, 100);
+  });
+</script>
+</body></html>`);
       win.document.close();
     } catch (e) {
       console.error("[store-qr] print error", e);
@@ -144,11 +159,11 @@ export default function StoreQrModal({
               />
             </div>
 
-            {/* Purple footer with a gently curved top */}
+            {/* Purple footer with a gently curved top: the SVG draws the
+                purple hump, the block below overlaps it by 1px (no seam). */}
             <div
               style={{
                 marginTop: 28,
-                background: "#9333EA",
                 borderRadius: "0 0 24px 24px",
                 overflow: "hidden",
               }}
@@ -158,9 +173,16 @@ export default function StoreQrModal({
                 preserveAspectRatio="none"
                 style={{ display: "block", width: "100%", height: 30 }}
               >
-                <path d="M0,0 L320,0 L320,30 Q160,-6 0,30 Z" fill="#ffffff" />
+                <path d="M0,30 Q160,-6 320,30 L320,31 L0,31 Z" fill="#9333EA" />
               </svg>
-              <div style={{ padding: "18px 20px 28px", color: "#ffffff" }}>
+              <div
+                style={{
+                  marginTop: -1,
+                  padding: "19px 20px 28px",
+                  color: "#ffffff",
+                  background: "#9333EA",
+                }}
+              >
                 <div style={{ fontSize: 24, fontWeight: 800, fontStyle: "italic" }}>
                   We&apos;re now on Thover
                 </div>
