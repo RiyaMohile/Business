@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
-import { Printer } from "lucide-react";
+import { Check, Copy, Download, Printer } from "lucide-react";
+import { downloadDataUrl, printOnly, qrFileName, svgToPng } from "./qrExport";
 
 /** Customer website store page; scanning the QR opens this. */
 export const storePageUrl = (storeId: string) =>
@@ -13,6 +14,8 @@ interface StoreQrModalProps {
   onClose: () => void;
   storeId: string;
   storeName: string;
+  /** Show a "Copy Link" button under Print / Save (business dashboard). */
+  showCopyLink?: boolean;
 }
 
 const FONT = 'Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
@@ -20,7 +23,8 @@ const FONT = 'Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
 /**
  * Store QR card, same design as the Thover Business app: logo over the top
  * edge, store name, ID, QR to the customer store page and the purple
- * "We're now on Thover" footer, with a Print button below. Clicking
+ * "We're now on Thover" footer, with Print and Save buttons below. Print
+ * and Save output only the QR code itself, not the card around it. Clicking
  * outside the card (or Escape) closes it.
  */
 export default function StoreQrModal({
@@ -28,9 +32,12 @@ export default function StoreQrModal({
   onClose,
   storeId,
   storeName,
+  showCopyLink = false,
 }: StoreQrModalProps) {
-  const cardRef = useRef<HTMLDivElement>(null);
+  const qrRef = useRef<HTMLDivElement>(null);
   const [printing, setPrinting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -43,40 +50,29 @@ export default function StoreQrModal({
 
   const link = storePageUrl(storeId);
 
-  // Prints the card's own HTML (inline styles, QR is an inline SVG), so it
-  // stays sharp. <base> makes the logo path resolve on the print page, and
-  // zero page margins stop the browser adding its date/URL header and footer.
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (e) {
+      console.error("[store-qr] copy error", e);
+    }
+  };
+
+  const getQrSvg = () =>
+    qrRef.current?.querySelector("svg") as SVGSVGElement | null;
+
+  // Prints only the QR (inline SVG, so it stays sharp).
   const handlePrint = () => {
-    const el = cardRef.current;
-    if (!el || printing) return;
+    const svg = getQrSvg();
+    if (!svg || printing) return;
     setPrinting(true);
     try {
-      const win = window.open("", "_blank");
-      if (!win) return;
-      win.document.write(`<!DOCTYPE html><html><head>
-<base href="${window.location.origin}/">
-<title>Store QR - ${storeId}</title>
-<style>
-  @page { size: A4; margin: 0; }
-  html, body { margin: 0; background: #ffffff; }
-  body {
-    display: flex; justify-content: center; padding-top: 20mm;
-    font-family: ${FONT};
-    -webkit-print-color-adjust: exact; print-color-adjust: exact;
-  }
-  .qr-card > div { border: 1px solid #E5E7EB; }
-</style>
-</head><body><div class="qr-card">${el.innerHTML}</div>
-<script>
-  var imgs = Array.prototype.slice.call(document.images);
-  Promise.all(imgs.map(function (i) {
-    return i.complete ? 1 : new Promise(function (r) { i.onload = i.onerror = r; });
-  })).then(function () {
-    setTimeout(function () { window.print(); window.close(); }, 100);
-  });
-</script>
-</body></html>`);
-      win.document.close();
+      const clone = svg.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute("width", "320");
+      clone.setAttribute("height", "320");
+      printOnly(clone.outerHTML, `Store QR - ${storeId}`);
     } catch (e) {
       console.error("[store-qr] print error", e);
     } finally {
@@ -84,9 +80,23 @@ export default function StoreQrModal({
     }
   };
 
+  // Saves only the QR as a high-resolution PNG.
+  const handleSave = async () => {
+    const svg = getQrSvg();
+    if (!svg || saving) return;
+    setSaving(true);
+    try {
+      downloadDataUrl(await svgToPng(svg), qrFileName(storeId));
+    } catch (e) {
+      console.error("[store-qr] save error", e);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4"
       onClick={onClose}
       style={{ fontFamily: FONT }}
     >
@@ -94,8 +104,8 @@ export default function StoreQrModal({
         className="flex flex-col items-center"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Captured for printing; top padding leaves room for the logo */}
-        <div ref={cardRef} style={{ paddingTop: 28, fontFamily: FONT }}>
+        {/* Top padding leaves room for the logo */}
+        <div style={{ paddingTop: 28, fontFamily: FONT }}>
           <div
             style={{
               width: 320,
@@ -149,7 +159,10 @@ export default function StoreQrModal({
               </div>
             </div>
 
-            <div style={{ marginTop: 20, display: "flex", justifyContent: "center" }}>
+            <div
+              ref={qrRef}
+              style={{ marginTop: 20, display: "flex", justifyContent: "center" }}
+            >
               <QRCodeSVG
                 value={link}
                 size={210}
@@ -204,16 +217,40 @@ export default function StoreQrModal({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handlePrint}
-          disabled={printing}
-          style={{ fontFamily: FONT }}
-          className="mt-4 flex h-12 w-[320px] items-center justify-center gap-2 rounded-xl bg-[#1C3B71] text-base font-semibold text-white shadow-md transition hover:bg-[#244a8c] disabled:opacity-60"
-        >
-          <Printer size={20} />
-          {printing ? "Preparing..." : "Print"}
-        </button>
+        <div className="mt-4 flex w-[320px] gap-3">
+          <button
+            type="button"
+            onClick={handlePrint}
+            disabled={printing}
+            style={{ fontFamily: FONT }}
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#1C3B71] text-base font-semibold text-white shadow-md transition hover:bg-[#244a8c] disabled:opacity-60"
+          >
+            <Printer size={20} />
+            {printing ? "Preparing..." : "Print"}
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            style={{ fontFamily: FONT }}
+            className="flex h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-[#1C3B71] bg-white text-base font-semibold text-[#1C3B71] shadow-md transition hover:bg-slate-50 disabled:opacity-60"
+          >
+            <Download size={20} />
+            {saving ? "Saving..." : "Save"}
+          </button>
+        </div>
+
+        {showCopyLink && (
+          <button
+            type="button"
+            onClick={handleCopy}
+            style={{ fontFamily: FONT }}
+            className="mt-3 flex h-12 w-[320px] items-center justify-center gap-2 rounded-xl bg-violet-600 text-base font-semibold text-white shadow-md transition hover:bg-violet-700"
+          >
+            {copied ? <Check size={20} /> : <Copy size={20} />}
+            {copied ? "Link Copied!" : "Copy Link"}
+          </button>
+        )}
       </div>
     </div>
   );

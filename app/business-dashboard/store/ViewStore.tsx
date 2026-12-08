@@ -26,6 +26,7 @@ import {
   Store,
   CreditCard,
 } from "lucide-react";
+import StoreQrModal from "../../components/stores/StoreQrModal";
 
 import AddMemberModals from "../../components/stores/AddMemberModals";4
 import api from "../../services/api";
@@ -33,7 +34,6 @@ import {
   getAllUsers,
   addStoreMember,removeStoreMember
 } from "../../services/storeApi";
-import { QRCodeSVG } from "qrcode.react";
 import axios from "axios";
 
 interface StoreSubscription {
@@ -178,8 +178,6 @@ export default function ViewStore({
 
   const [showMenu, setShowMenu] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
-const [copied, setCopied] = useState(false);
-const [storeLink, setStoreLink] = useState("");
   const [showHelpSupport, setShowHelpSupport] =
     useState(false);
     const [showAddMemberModal, setShowAddMemberModal] =
@@ -218,29 +216,6 @@ const [members, setMembers] = useState<NonNullable<Store["users"]>>(
 );
 
 
-useEffect(() => {
-  if (store.storeId) {
-    setStoreLink(
-      `https://thover.in/store?storeId=${store.storeId}`
-    );
-  }
-}, [store.storeId]);
-
-const handleCopyStoreLink = async () => {
-  if (!storeLink) return;
-
-  try {
-    await navigator.clipboard.writeText(storeLink);
-
-    setCopied(true);
-
-    setTimeout(() => {
-      setCopied(false);
-    }, 2000);
-  } catch (error) {
-    console.error("COPY LINK ERROR:", error);
-  }
-};
 // ==========================================
 // GET ALL USERS
 // ==========================================
@@ -1660,118 +1635,13 @@ key={
 
       </div>
 
-      {showShareModal && (
-  <div
-    className="
-      fixed
-      inset-0
-      z-[1000]
-      flex
-      items-center
-      justify-center
-      bg-black/40
-      p-4
-    "
-    onClick={() => setShowShareModal(false)}
-  >
-    <div
-      className="
-        w-full
-        max-w-md
-        rounded-2xl
-        bg-white
-        p-6
-        shadow-2xl
-      "
-      onClick={(e) => e.stopPropagation()}
-    >
-
-      {/* HEADER */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Share Store
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            Scan the QR code or copy the link
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setShowShareModal(false)}
-          className="
-            flex
-            h-9
-            w-9
-            items-center
-            justify-center
-            rounded-lg
-            text-slate-500
-            hover:bg-slate-100
-          "
-        >
-          <X size={20} />
-        </button>
-      </div>
-
-      {/* QR CODE */}
-      <div className="mt-6 flex justify-center">
-        {storeLink && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-5">
-            <QRCodeSVG
-              value={storeLink}
-              size={220}
-              level="H"
-              includeMargin
-            />
-          </div>
-        )}
-      </div>
-
-      {/* STORE NAME */}
-      <p className="mt-4 text-center text-sm font-semibold text-slate-900">
-        {store.storeName}
-      </p>
-
-      {/* LINK */}
-      <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-        <p className="break-all text-xs leading-5 text-slate-600">
-          {storeLink}
-        </p>
-      </div>
-
-      {/* COPY BUTTON */}
-      <button
-        type="button"
-        onClick={handleCopyStoreLink}
-        className="
-          mt-4
-          flex
-          w-full
-          items-center
-          justify-center
-          gap-2
-          rounded-xl
-          bg-violet-600
-          px-4
-          py-3
-          text-sm
-          font-semibold
-          text-white
-          transition
-          hover:bg-violet-700
-        "
-      >
-        <Share2 size={17} />
-
-        {copied ? "Link Copied!" : "Copy Link"}
-      </button>
-
-    </div>
-  </div>
-)}
+      <StoreQrModal
+        open={showShareModal}
+        onClose={() => setShowShareModal(false)}
+        storeId={store.storeId ?? ""}
+        storeName={store.storeName ?? ""}
+        showCopyLink
+      />
 
       {/* ==========================================
           HELP & SUPPORT
