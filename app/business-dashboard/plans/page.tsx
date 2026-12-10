@@ -10,6 +10,9 @@ import {
   verifySubscriptionPayment,
   type SubscriptionPlan,
 } from "../../services/subscriptionService";
+import PaymentLottie, {
+  type PaymentLottieStatus,
+} from "../../components/payment/PaymentLottie";
 
 declare global {
   interface Window {
@@ -42,6 +45,11 @@ function PlansContent() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [showComingSoon, setShowComingSoon] = useState(false);
+  // Full-screen payment overlay with the same Lottie animations as the app.
+  const [paymentOverlay, setPaymentOverlay] = useState<{
+    status: PaymentLottieStatus;
+    message: string;
+  } | null>(null);
   const [selectedFilter, setSelectedFilter] = useState<
   "monthly" | "quarterly" | "yearly"
 >("quarterly");
@@ -146,13 +154,21 @@ if (!window.Razorpay) {
         description: `${plan.name} Subscription`,
         order_id: order.orderId,
 
+        // Razorpay band kiya bina pay kiye: button wapas enable karo.
+        modal: {
+          ondismiss: () => setBuyingPlanId(null),
+        },
+
         handler: async (paymentResponse: {
           razorpay_order_id: string;
           razorpay_payment_id: string;
           razorpay_signature: string;
         }) => {
           try {
-            setMessage("Payment received. Verification ho rahi hai...");
+            setPaymentOverlay({
+              status: "processing",
+              message: "Payment received. Verification ho rahi hai...",
+            });
 
             // Step 3: Payment ko backend se verify karwao.
             const verification = await verifySubscriptionPayment({
@@ -169,19 +185,25 @@ if (!window.Razorpay) {
               );
             }
 
-            setMessage("Subscription successfully activate ho gayi!");
+            setPaymentOverlay({
+              status: "success",
+              message: "Subscription successfully activate ho gayi!",
+            });
 
-            // Dashboard par wapas jao; wahan store status refresh hoga.
-            router.push("/business-dashboard");
-            router.refresh();
+            // Success animation dikhane ke baad dashboard par jao;
+            // wahan store status refresh hoga.
+            setTimeout(() => {
+              router.push("/business-dashboard");
+              router.refresh();
+            }, 3000);
           } catch (err: unknown) {
-            setMessage("");
-
-            setError(
-              err instanceof Error
-                ? `${err.message} Agar amount deduct hua hai, payment status check karein.`
-                : "Payment verification confirm nahi hui. Agar amount deduct hua hai, status check karein."
-            );
+            setPaymentOverlay({
+              status: "failed",
+              message:
+                err instanceof Error
+                  ? `${err.message} Agar amount deduct hua hai, payment status check karein.`
+                  : "Payment verification confirm nahi hui. Agar amount deduct hua hai, status check karein.",
+            });
           } finally {
             setBuyingPlanId(null);
           }
@@ -189,20 +211,24 @@ if (!window.Razorpay) {
       });
 
       razorpay.on("payment.failed", (response) => {
-        setError(
-          response.error?.description ||
-            "Payment complete nahi hui. Aap dobara try kar sakte hain."
-        );
+        setPaymentOverlay({
+          status: "failed",
+          message:
+            response.error?.description ||
+            "Payment complete nahi hui. Aap dobara try kar sakte hain.",
+        });
         setBuyingPlanId(null);
       });
 
       razorpay.open();
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Checkout start nahi ho paya."
-      );
+      setPaymentOverlay({
+        status: "failed",
+        message:
+          err instanceof Error
+            ? err.message
+            : "Checkout start nahi ho paya.",
+      });
       setBuyingPlanId(null);
     }
   };
@@ -436,6 +462,66 @@ if (!window.Razorpay) {
       >
         Okay, Got It
       </button>
+    </div>
+  </div>
+)}
+
+{paymentOverlay && (
+  <div className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/50 p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-live="polite"
+      aria-labelledby="payment-status-title"
+      className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl"
+    >
+      <div className="flex justify-center">
+        <PaymentLottie status={paymentOverlay.status} size={180} />
+      </div>
+
+      <h2
+        id="payment-status-title"
+        className="mt-2 text-xl font-bold text-slate-900"
+      >
+        {paymentOverlay.status === "processing"
+          ? "Verifying Payment"
+          : paymentOverlay.status === "success"
+            ? "Payment Successful"
+            : "Payment Failed"}
+      </h2>
+
+      <p className="mt-2 text-sm leading-6 text-slate-600">
+        {paymentOverlay.message}
+      </p>
+
+      {paymentOverlay.status === "processing" && (
+        <p className="mt-2 text-xs text-slate-500">
+          Please don&apos;t close or refresh this page.
+        </p>
+      )}
+
+      {paymentOverlay.status === "success" && (
+        <button
+          type="button"
+          onClick={() => {
+            router.push("/business-dashboard");
+            router.refresh();
+          }}
+          className="mt-5 w-full rounded-lg bg-purple-600 px-4 py-3 font-semibold text-white transition hover:bg-purple-700"
+        >
+          Go to Dashboard
+        </button>
+      )}
+
+      {paymentOverlay.status === "failed" && (
+        <button
+          type="button"
+          onClick={() => setPaymentOverlay(null)}
+          className="mt-5 w-full rounded-lg bg-purple-600 px-4 py-3 font-semibold text-white transition hover:bg-purple-700"
+        >
+          Try Again
+        </button>
+      )}
     </div>
   </div>
 )}
